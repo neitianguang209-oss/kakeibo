@@ -1,4 +1,4 @@
-/* 家計簿 — 黒・白・グレーを土台に、色は意味があるところだけ(収入=青・支出=朱・投資=緑・選択中=アクセント)
+/* 家計簿 — 黒・白・グレーを土台に、色は意味があるところだけ(収入=赤・支出=青・投資=緑・選択中=アクセント)
    ライトとダークは同じ作りで、色だけを light-dark() で切りかえる */
 :root {
   color-scheme: light dark;
@@ -12,8 +12,8 @@
   --ink3: light-dark(#8c8984, #8b8b91);
   --hover: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.07));
   --accent: light-dark(#e87400, #ff9a2e);
-  --out: light-dark(#df4d22, #ff6a3d);
-  --inc: light-dark(#1586cc, #4aaee8);
+  --out: light-dark(#1586cc, #4aaee8);
+  --inc: light-dark(#df4d22, #ff6a3d);
   --c-in: var(--inc);
   --c-inv: light-dark(#17875f, #36c08e);
   --c-cash: light-dark(#5b86d6, #5f8fe0);
@@ -21,7 +21,7 @@
   --c-stock: light-dark(#3f9c74, #46ad82);
   --c-oasset: light-dark(#9a8fc4, #9d92cc);
   --warn: light-dark(#d23a22, #ff6a52);
-  /* 資産の増減も、収入=青・支出=朱と同じ向き */
+  /* 資産の増減も、収入=赤(プラス)・支出=青(マイナス)と同じ向き(2026-12-02 本人の希望) */
   --up: var(--inc);
   --down: var(--out);
   --s1: light-dark(#2a78d6, #4a96ea);
@@ -476,6 +476,19 @@ details summary { cursor: pointer; padding: 6px 0; }
 .ctip-r { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ctip-r i { width: 8px; height: 8px; border-radius: 2px; }
 .ctip-r b { margin-left: auto; padding-left: 10px; }
+.ctip-note { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--ink); white-space: normal; max-width: 200px; }
+.note-flag line { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.7; }
+.note-flag rect { fill: var(--accent); }
+.notes-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.notes-bar .text-btn { margin-left: auto; }
+.note-row { display: flex; gap: 10px; align-items: baseline; width: 100%; text-align: left; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink); background: none; border-left: 0; border-right: 0; border-bottom: 0; }
+.note-row .nd { color: var(--ink3); font-size: 12px; min-width: 66px; font-variant-numeric: tabular-nums; }
+.note-row .nt { flex: 1; }
+.note-row .ns { color: var(--ink3); font-size: 11px; }
+.snap-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--ink3); margin: 14px 0 4px; }
+.snap-head b { color: var(--ink); font-size: 14px; }
+.snap-row { display: grid; grid-template-columns: 1fr 140px; gap: 8px; align-items: center; padding: 4px 0; font-size: 14px; }
+.snap-row small { display: block; color: var(--ink3); font-size: 11px; }
 .cmp-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink2); margin: 6px 0; }
 .cmp-sum span { display: inline-flex; align-items: center; gap: 5px; }
 .chart-notes { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 11.5px; color: var(--ink3); margin-top: 4px; }

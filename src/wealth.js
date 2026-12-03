@@ -12,6 +12,8 @@ import { TagEdit } from './detail.js';
 import { TxRow } from './home.js';
 import * as S from './store.js';
 import { getKey } from './api.js';
+import { MonthCard } from './monthly.js';
+import { NoteBar, notesOf, noteMarks } from './notes.js';
 
 const TABS = [{ v: 'trend', label: '推移' }, { v: 'split', label: '内訳' }, { v: 'port', label: '株・投信' }, { v: 'div', label: '配当' }];
 const RANGES = [{ v: 30, label: '1か月' }, { v: 91, label: '3か月' }, { v: 182, label: '6か月' }, { v: 365, label: '1年' }];
@@ -61,6 +63,7 @@ export function Wealth({ tab = 'trend', qv }) {
 function Trend({ w, qv }) {
   const app = useApp();
   const [range, setRange] = useState(91);
+  const [picked, setPicked] = useState(null);
   const series = useMemo(() => assetSeries(w.list, w.conf, w.q, w.fx, range), [S.getVersion(), range, qv, Object.keys(w.q).length]);
   const first = series[0]?.total || 0;
   const diff = w.total - first;
@@ -76,11 +79,12 @@ function Trend({ w, qv }) {
         ${w.open.length > 0 && html`<span>前日の値動き<b class=${'num ' + tone(day)}>${pm(day)}円</b></span>`}
       </div></div>
     <section class="card">
-      <${Seg} small value=${range} onChange=${setRange} options=${RANGES} />
-      <${StackChart} xs=${series.map((x) => x.ts)} height=${190}
+      <${Seg} small value=${range} onChange=${(v) => { setRange(v); setPicked(null); }} options=${RANGES} />
+      <${StackChart} xs=${series.map((x) => x.ts)} height=${190} notes=${noteMarks(series.map((x) => x.ts), notesOf(['total']))} onTap=${setPicked}
         fmtX=${(t, full) => { const d = new Date(t); return (full ? d.getFullYear() + '/' : '') + `${d.getMonth() + 1}/${d.getDate()}`; }}
         fmtY=${(v, full) => (full ? yen(v) : short(v))}
         series=${keys.map((k) => ({ key: k, label: KIND[k].label, color: KIND[k].color, values: series.map((x) => x[k]) }))} />
+      <${NoteBar} xs=${series.map((x) => x.ts)} notes=${notesOf(['total'])} scope="total" picked=${picked} />
     </section>
     <div class="sec flush">${['cash', 'fund', 'stock', 'other'].map((k) => {
       const p = k === 'fund' || k === 'stock' ? pl(k) : null;
@@ -88,6 +92,7 @@ function Trend({ w, qv }) {
         <span class="rv"><b class="num">${yen(w.by[k])}</b>${p != null && html`<em class=${'num ' + tone(p)}>損益 ${pm(p)}円</em>`}</span><span class="chev">›</span></button>`;
     })}</div>
     ${w.cash == null && html`<button class="text-btn" onClick=${() => app.open('cash')}>手元のお金(口座・財布の残高)を入れると、総資産に入ります ›</button>`}
+    <${MonthCard} />
   </${React.Fragment}>`;
 }
 

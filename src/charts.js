@@ -68,13 +68,15 @@ function useHover(n, padL, W, padR) {
     const x = ((e.touches ? e.touches[0].clientX : e.clientX) - rect.left) * (W / rect.width);
     const k = Math.round(((x - padL) / (W - padL - padR)) * (n - 1));
     setI(Math.max(0, Math.min(n - 1, k)));
+    return Math.max(0, Math.min(n - 1, k));
   };
-  return { i, ref, on: { onPointerMove: at, onPointerDown: at, onPointerLeave: () => setI(null), onTouchMove: at } };
+  return { i, ref, at, on: { onPointerMove: at, onPointerDown: at, onPointerLeave: () => setI(null), onTouchMove: at } };
 }
 
 // ---- 折れ線(複数の線は同じ目盛り1本で。違う単位は混ぜない)
 // series: [{key,label,color,values:[number|null], area?, dash?}], xs: [ts], fmtY, fmtX, markers: [{i, label, color}]
-export function LineChart({ xs, series, height = 200, fmtY = (v) => v, fmtX = (t) => '', fmtTip, markers = [], baseline, zero = false, legend = true }) {
+// notes: [{i, text}] その点に付けたメモ(上に小さな旗)。onTap(i): なぞった点の番号(グラフの下の「この日にメモ」に使う)
+export function LineChart({ xs, series, height = 200, fmtY = (v) => v, fmtX = (t) => '', fmtTip, markers = [], baseline, zero = false, legend = true, notes = [], onTap }) {
   const W = 360, H = height, padL = 6, padR = 46, padT = 12, padB = 22;
   const all = series.flatMap((s) => s.values.filter((v) => v != null));
   const hv = useHover(xs.length, padL, W, padR);
@@ -102,7 +104,7 @@ export function LineChart({ xs, series, height = 200, fmtY = (v) => v, fmtX = (t
   return html`<div class="chart">
     ${legend && series.length > 1 && html`<div class="legend">${series.map((s) => html`<span key=${s.key}><i style=${{ background: s.color, ...(s.dash ? { backgroundImage: 'none', border: `1.5px dashed ${s.color}`, background: 'transparent' } : {}) }}></i>${s.label}</span>`)}</div>`}
     <div class="chart-box">
-    <svg ref=${hv.ref} viewBox="0 0 ${W} ${H}" class="chart-svg" ...${hv.on} style=${{ touchAction: 'pan-y' }}>
+    <svg ref=${hv.ref} viewBox="0 0 ${W} ${H}" class="chart-svg" ...${hv.on} ...${onTap ? { onPointerMove: (e) => onTap(hv.at(e)), onPointerDown: (e) => onTap(hv.at(e)), onTouchMove: (e) => onTap(hv.at(e)) } : {}} style=${{ touchAction: 'pan-y' }}>
       ${ticks.map((t) => html`<g key=${t}><line x1=${padL} x2=${W - padR} y1=${Y(t)} y2=${Y(t)} class="grid" /><text x=${W - padR + 6} y=${Y(t) + 3.5} class="tick">${fmtY(t)}</text></g>`)}
       ${baseline != null && html`<line x1=${padL} x2=${W - padR} y1=${Y(baseline)} y2=${Y(baseline)} class="base" />`}
       ${xt.map((i) => html`<text key=${'x' + i} x=${X(i)} y=${H - 6} class="tick" text-anchor=${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}>${fmtX(xs[i])}</text>`)}
@@ -114,6 +116,7 @@ export function LineChart({ xs, series, height = 200, fmtY = (v) => v, fmtX = (t
         if (v == null) return null;
         return html`<circle key=${'m' + k} cx=${X(m.i)} cy=${Y(v)} r="4.5" fill=${m.color || 'var(--accent)'} stroke="var(--card)" stroke-width="2" />`;
       })}
+      ${notes.map((m, k) => html`<g key=${'n' + k} class="note-flag"><line x1=${X(m.i)} x2=${X(m.i)} y1=${padT - 6} y2=${H - padB} /><rect x=${X(m.i) - 3.5} y=${padT - 9} width="7" height="7" rx="1.5" /></g>`)}
       ${hi != null && html`<g>
         <line x1=${X(hi)} x2=${X(hi)} y1=${padT} y2=${H - padB} class="cross" />
         ${series.map((s) => s.values[hi] != null && html`<circle key=${'h' + s.key} cx=${X(hi)} cy=${Y(s.values[hi])} r="4" fill=${s.color} stroke="var(--card)" stroke-width="2" />`)}
@@ -123,20 +126,21 @@ export function LineChart({ xs, series, height = 200, fmtY = (v) => v, fmtX = (t
     ${hi != null && html`<div class="ctip" style=${{ left: `${(X(hi) / W) * 100}%`, transform: `translateX(${X(hi) / W > 0.6 ? '-100%' : '0'})` }}>
       <div class="ctip-h">${fmtX(xs[hi], true)}</div>
       ${fmtTip ? fmtTip(hi) : series.map((s) => s.values[hi] != null && html`<div key=${s.key} class="ctip-r"><i style=${{ background: s.color }}></i>${s.label}<b class="num">${fmtY(s.values[hi], true)}</b></div>`)}
+      ${notes.filter((m) => Math.abs(m.i - hi) <= Math.max(0, Math.round(n / 90))).map((m, k) => html`<div key=${'tn' + k} class="ctip-note">${m.text}</div>`)}
     </div>`}
     </div>
   </div>`;
 }
 
 // ---- 積み上げ面(資産の中身がどう増えたか)。下の系列から順に積む。なぞると、それぞれの額と合計
-export function StackChart({ xs, series, height = 200, fmtY, fmtX }) {
+export function StackChart({ xs, series, height = 200, fmtY, fmtX, notes, onTap }) {
   const acc = xs.map(() => 0);
   const layers = series.map((s) => {
     const values = s.values.map((v, i) => (acc[i] += v || 0));
     return { ...s, values: [...values], own: s.values, area: true, solid: true };
   }).reverse(); // 上の層から描くと、下の層が手前に重なる
   const tip = (i) => html`<${React.Fragment}>${series.slice().reverse().map((s) => html`<div key=${s.key} class="ctip-r"><i style=${{ background: s.color }}></i>${s.label}<b class="num">${fmtY(s.values[i] || 0, true)}</b></div>`)}<div class="ctip-r">合計<b class="num">${fmtY(acc[i], true)}</b></div></${React.Fragment}>`;
-  return html`<${LineChart} xs=${xs} series=${layers} height=${height} fmtY=${fmtY} fmtX=${fmtX} fmtTip=${tip} zero legend=${false} />`;
+  return html`<${LineChart} xs=${xs} series=${layers} height=${height} fmtY=${fmtY} fmtX=${fmtX} fmtTip=${tip} zero legend=${false} notes=${notes} onTap=${onTap} />`;
 }
 
 // ---- 棒(月ごとの収入と支出)。2本並べ、すき間をあける

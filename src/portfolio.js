@@ -5,7 +5,8 @@ import { LineChart, Donut } from './charts.js';
 import { yen, pm, pct, tone, sum, short, groupBy, md } from './util.js';
 import { positions, holdingSeries, upcoming } from './calc.js';
 import { getProfiles, loadProfiles } from './quotes.js';
-import { PosRow, PlanRow, shortName, acctSplit, quotesForCalc, refreshQuotes } from './assets.js';
+import { PosRow, PlanRow, shortName, acctSplit, quotesForCalc, refreshQuotes, quotesLong, loadLong } from './assets.js';
+import { NoteBar, notesOf, noteMarks } from './notes.js';
 import * as S from './store.js';
 
 const COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#6250d6', '#eda100', '#e87ba4', '#09a5cc', '#a9673c', '#7a9a1e', '#a39d93'];
@@ -96,7 +97,9 @@ function Diversity({ open }) {
 export function PortfolioPage({ kind, qv }) {
   const app = useApp();
   const K = KIND[kind];
-  const [range, setRange] = useState(182);
+  const [range, setRange] = useState(kind === 'stock' ? 365 : 182);
+  const [picked, setPicked] = useState(null);
+  const [, bump] = useState(0);
   const q = quotesForCalc();
   const fx = q['JPY=X']?.cur;
   const pos = positions(q, fx).filter((p) => p.kind === kind);
@@ -106,7 +109,14 @@ export function PortfolioPage({ kind, qv }) {
   // 売り切った銘柄は values に出ないので、記録からも銘柄を集める
   const all = [...new Set([...syms, ...S.all('lot').map((l) => l.symbol).filter((s) => /^[0-9A-Z]{8}$/.test(s) === (kind === 'fund'))])];
   useEffect(() => { refreshQuotes(); }, []);
-  const series = useMemo(() => holdingSeries(all, q, fx, range), [S.getVersion(), qv, range, all.join(), Object.keys(q).length]);
+  // 3年・全部は、1年より前を週ごとの値段でつなぐ
+  useEffect(() => { if (range > 365) loadLong(all).then(() => bump((x) => x + 1)); }, [range, all.join()]);
+  const ql = range > 365 ? quotesLong() : q;
+  const series = useMemo(() => holdingSeries(all, ql, fx, range), [S.getVersion(), qv, range, all.join(), Object.keys(ql).length, sum(Object.values(ql), (v) => v?.points?.length || 0)]);
+  const xs = series.map((x) => x.ts);
+  // このまとめのメモと、中の銘柄に付けたメモ
+  const names = Object.fromEntries(pos.map((p) => ['sym:' + p.symbol, shortName(p.name)]));
+  const notes = notesOf([kind, ...Object.keys(names)]).map((n) => (n.scope === kind ? n : { ...n, text: `${names[n.scope]}: ${n.text}` }));
   return html`<div class="page assets">
     <${PageHead} title=${K.title} />
     ${!open.length && !series.length ? html`<${Empty} title="まだ登録がありません"><button class="btn small" onClick=${() => app.open(K.add)}>${K.addLabel}</button></${Empty}>` : html`<${React.Fragment}>
@@ -119,11 +129,12 @@ export function PortfolioPage({ kind, qv }) {
         <div><span>前日比</span><b class=${'num ' + tone(T.day)}>${pm(T.day)}円</b></div>
         ${sum(pos, (p) => p.realized || 0) ? html`<div><span>売って確定した損益</span><b class=${'num ' + tone(sum(pos, (p) => p.realized || 0))}>${pm(sum(pos, (p) => p.realized || 0))}円</b></div>` : null}
       </div>
-      <${Seg} small value=${range} onChange=${setRange} options=${[{ v: 30, label: '1か月' }, { v: 91, label: '3か月' }, { v: 182, label: '6か月' }, { v: 365, label: '1年' }]} />
-      <${LineChart} xs=${series.map((x) => x.ts)} height=${200}
+      <${Seg} small value=${range} onChange=${(v) => { setRange(v); setPicked(null); }} options=${[{ v: 91, label: '3か月' }, { v: 182, label: '6か月' }, { v: 365, label: '1年' }, { v: 1096, label: '3年' }, { v: 9999, label: '全部' }]} />
+      <${LineChart} xs=${xs} height=${200} notes=${noteMarks(xs, notes)} onTap=${setPicked}
         fmtX=${(t, full) => { const d = new Date(t); return (full ? d.getFullYear() + '/' : '') + `${d.getMonth() + 1}/${d.getDate()}`; }}
         fmtY=${(v, full) => (full ? yen(v) : short(v))}
         series=${[{ key: 'v', label: '評価額', color: 'var(--c-inv)', values: series.map((x) => x.value), area: true }, { key: 'c', label: '投資した元本', color: 'var(--ink3)', values: series.map((x) => x.cost), dash: true }]} />
+      <${NoteBar} xs=${xs} notes=${notes} scope=${kind} picked=${picked} labelOf=${(s) => names[s] || ''} />
     </section>
     ${kind === 'stock' && open.length > 0 && html`<${Diversity} open=${open} />`}
     <section class="card">

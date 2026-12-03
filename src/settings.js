@@ -40,8 +40,8 @@ export function applyColors({ skin, colors } = {}) {
   }
 }
 const SWATCHES = {
-  in: ['#1586cc', '#3b5fc4', '#0f9d9a', '#2f8f5b', '#7a5fd0'],
-  out: ['#df4d22', '#f07d0a', '#d23a3a', '#d9487e', '#8a6a4a'],
+  in: ['#df4d22', '#f07d0a', '#d23a3a', '#d9487e', '#8a6a4a'],
+  out: ['#1586cc', '#3b5fc4', '#0f9d9a', '#2f8f5b', '#7a5fd0'],
 };
 function ColorRow({ label, value, base, list, onPick }) {
   const now = value || base;
@@ -124,8 +124,8 @@ export function Settings() {
       <div class="skin-row" role="radiogroup" aria-label="アクセントの色">${SKINS.map((s) => html`<button key=${s.id} role="radio" aria-checked=${!colors.accent && skin === s.id} class=${'skin' + (!colors.accent && skin === s.id ? ' on' : '')} onClick=${() => pickSkin(s.id)}><i style=${{ background: s.c }}></i><span>${s.name}</span></button>`)}
         <label class=${'skin' + (colors.accent ? ' on' : '')}><i style=${{ background: colors.accent || 'conic-gradient(#e55, #eb5, #5b6, #58d, #a5d, #e55)' }}></i><span>自由に選ぶ</span><input class="color-hidden" type="color" value=${colors.accent || '#f07d0a'} onChange=${(e) => pickColor('accent', e.target.value)} /></label></div>
       <h4 class="sub-h">金額の色</h4>
-      <${ColorRow} label="収入" value=${colors.in} base="#1586cc" list=${SWATCHES.in} onPick=${(v) => pickColor('in', v)} />
-      <${ColorRow} label="支出" value=${colors.out} base="#df4d22" list=${SWATCHES.out} onPick=${(v) => pickColor('out', v)} />
+      <${ColorRow} label="収入" value=${colors.in} base="#df4d22" list=${SWATCHES.in} onPick=${(v) => pickColor('in', v)} />
+      <${ColorRow} label="支出" value=${colors.out} base="#1586cc" list=${SWATCHES.out} onPick=${(v) => pickColor('out', v)} />
     </section>
 
     <h4 class="grp">データ</h4>

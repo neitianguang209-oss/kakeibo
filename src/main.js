@@ -11,6 +11,8 @@ import { Report, CatPage, TrendPage, TipsPage, ForecastPage } from './report.js'
 import { Budget } from './budget.js';
 import { StockDetail, GoalSheet, LotSheet, PlanSheet, PlanBaseSheet, WatchSheet, CashSheet, EarningsPage, ComparePage, refreshQuotes } from './assets.js';
 import { Wealth, AssetSheet } from './wealth.js';
+import { NoteSheet } from './notes.js';
+import { SnapSheet } from './monthly.js';
 import { TxDetail } from './detail.js';
 import { Icon } from './icons.js';
 import { PortfolioPage } from './portfolio.js';
@@ -107,6 +109,8 @@ function App() {
     budget: () => html`<${BudgetSheet} onClose=${close} />`,
     cats: () => html`<${CatsSheet} onClose=${close} />`,
     purge: () => html`<${PurgeSheet} onClose=${close} />`,
+    note: () => html`<${NoteSheet} key=${sh.arg?.id || sh.arg?.date} note=${sh.arg} onClose=${close} />`,
+    snap: () => html`<${SnapSheet} key=${sh.arg?.month} month=${sh.arg?.month} onClose=${close} />`,
   };
 
   return html`<${AppCtx.Provider} value=${app}>

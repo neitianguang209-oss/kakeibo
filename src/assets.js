@@ -9,6 +9,7 @@ import { txs, getConf, summary, cashAt, positions, holdingSeries, planBuys, pric
 import { getQuotes, loadQuotes, getEarnings, loadEarnings, PRESET_WATCH, PRESET_FUNDS, PRESET_SEMI } from './quotes.js';
 import * as S from './store.js';
 import { fn, getKey } from './api.js';
+import { NoteBar, notesOf, noteMarks } from './notes.js';
 
 const RANGES = [
   { v: 30, label: '1か月' },
@@ -26,6 +27,20 @@ export function quotesForCalc() {
   for (const [k, v] of Object.entries(all)) if (v?.points?.length) out[k] = { ...a[k], ...v, cur: a[k]?.cur ?? v.cur, prev: a[k]?.prev ?? v.prev };
   return out;
 }
+// 長い期間(3年・全部)のグラフ用: 1年より前は週ごとの5年分の値段をつなぐ
+export function quotesLong() {
+  const base = quotesForCalc();
+  const long = getQuotes('5y');
+  const out = { ...base };
+  for (const [k, v] of Object.entries(long)) {
+    if (!v?.points?.length) continue;
+    const bp = base[k]?.points || [];
+    const first = bp.length ? bp[0][0] : Infinity;
+    out[k] = { ...v, ...(base[k] || {}), points: [...v.points.filter((p) => p[0] < first), ...bp] };
+  }
+  return out;
+}
+export const loadLong = (syms) => loadQuotes([...new Set([...syms, 'JPY=X'])], '5y');
 export function allSymbols() {
   const w = S.all('watch').map((x) => x.symbol);
   const conf = getConf();
@@ -306,8 +321,13 @@ export function StockDetail({ symbol }) {
 
   // 自分の持ち分の推移(評価額と投資した元本)
   const [hrange, setHrange] = useState(365);
+  const [hpick, setHpick] = useState(null);
   useEffect(() => { if (plan) loadQuotes([symbol], 'all').then(() => force((x) => x + 1)); }, [symbol, !!plan]);
-  const mineSeries = useMemo(() => (plan || lots.length ? holdingSeries([symbol], qc, fx, hrange) : []), [S.getVersion(), symbol, hrange, qc[symbol]?.points?.length, qc[symbol]?.cur, fx]);
+  useEffect(() => { if (hrange > 365 && !isFundSym(symbol)) loadLong([symbol]).then(() => force((x) => x + 1)); }, [symbol, hrange]);
+  const ql = hrange > 365 ? quotesLong() : qc;
+  const mineSeries = useMemo(() => (plan || lots.length ? holdingSeries([symbol], ql, fx, hrange) : []), [S.getVersion(), symbol, hrange, ql[symbol]?.points?.length, qc[symbol]?.cur, fx]);
+  const mineXs = mineSeries.map((x) => x.ts);
+  const myNotes = notesOf(['sym:' + symbol]);
 
   return html`<div class="page detail">
     <${PageHead} title=${shortName(d?.name || p?.name || symbol)} right=${html`<span class="sym">${symbol.replace(/\.T$/, '')}</span>`} />
@@ -339,9 +359,10 @@ export function StockDetail({ symbol }) {
     ${p && !p.closed && html`<${HoldingCard} key=${p.symbol} p=${p} />`}
     ${mineSeries.length > 1 && html`<section class="card">
       <div class="card-h"><h3>${plan ? '積立の歩み' : '自分の持ち分の推移'}</h3></div>
-      <${Seg} small value=${hrange} onChange=${setHrange} options=${[{ v: 30, label: '1か月' }, { v: 91, label: '3か月' }, { v: 365, label: '1年' }, { v: 3650, label: '全部' }]} />
-      <${LineChart} xs=${mineSeries.map((x) => x.ts)} height=${190} fmtX=${fmtX} fmtY=${(v, full) => (full ? yen(v) : short(v))}
+      <${Seg} small value=${hrange} onChange=${(v) => { setHrange(v); setHpick(null); }} options=${[{ v: 30, label: '1か月' }, { v: 91, label: '3か月' }, { v: 365, label: '1年' }, { v: 1096, label: '3年' }, { v: 3650, label: '全部' }]} />
+      <${LineChart} xs=${mineXs} height=${190} fmtX=${fmtX} fmtY=${(v, full) => (full ? yen(v) : short(v))} notes=${noteMarks(mineXs, myNotes)} onTap=${setHpick}
         series=${[{ key: 'v', label: '評価額', color: 'var(--c-inv)', values: mineSeries.map((x) => x.value), area: true }, { key: 'p', label: plan ? '積み立てた額' : '投資した元本', color: 'var(--ink3)', values: mineSeries.map((x) => x.cost), dash: true }]} />
+      <${NoteBar} xs=${mineXs} notes=${myNotes} scope=${'sym:' + symbol} picked=${hpick} />
       ${plan && html`<div class="row-btns"><button class="btn small" onClick=${() => app.open('plan', plan)}>積立の設定を直す</button><button class="btn small ghost" onClick=${() => app.open('planbase', plan)}>口数を合わせる</button></div>`}
     </section>`}
     <section class="card">
