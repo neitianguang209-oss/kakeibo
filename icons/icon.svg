@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- 家計簿: くすんだ青緑の地に、コーラル色のがま口をひとつ -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a3c4c2"/><stop offset="1" stop-color="#5e8c8c"/></linearGradient>
+    <linearGradient id="purse" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0a48c"/><stop offset="1" stop-color="#d9775f"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d48f"/><stop offset="1" stop-color="#d1a552"/></linearGradient>
+    <filter id="sh" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="22"/><feOffset dy="22"/><feComponentTransfer><feFuncA type="linear" slope=".24"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <g filter="url(#sh)">
+    <path d="M282 470 Q512 410 742 470 C780 560 770 690 700 750 Q512 830 324 750 C254 690 244 560 282 470 Z" fill="url(#purse)"/>
+    <path d="M282 470 Q512 410 742 470" fill="none" stroke="url(#gold)" stroke-width="34" stroke-linecap="round"/>
+    <path d="M490 436 V392 M534 436 V392" stroke="#d1a552" stroke-width="16" stroke-linecap="round"/>
+    <circle cx="482" cy="374" r="32" fill="url(#gold)"/>
+    <circle cx="542" cy="374" r="32" fill="url(#gold)"/>
+  </g>
+  <path d="M340 560 Q512 520 684 560" fill="none" stroke="#fbe2d4" stroke-width="10" stroke-linecap="round" stroke-dasharray="4 26" opacity=".9"/>
+</svg>
