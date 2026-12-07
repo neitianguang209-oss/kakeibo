@@ -155,7 +155,7 @@ export function TxDetail({ id, onClose }) {
   const isFav = !!findFav(t);
   const sign = t.type === 'in' ? '+' : '';
   const rows = [
-    ['分類', t.sub],
+    ['ジャンル', t.sub],
     ['タグ', (t.tags || []).join('・')],
     ['内容', t.memo],
     [t.type === 'in' ? '入金元' : t.type === 'inv' ? '投資先' : 'お店', t.store],

@@ -5,10 +5,30 @@ import * as S from './store.js';
 import { fn, getKey, lsGet, lsSet } from './api.js';
 import { catList, catInfo, guessCat, INV_CATS, today, addDays, yen, uid, mdw, fold, vibrate, periodKeyOf, PAY, subsOf, tagsOf, tagKey, IN_IDS } from './util.js';
 import { Totals } from './records.js';
-import { txs, memoHistory, getConf, summary } from './calc.js';
+import { txs, memoHistory, getConf, summary, insights } from './calc.js';
+import { guessSub, subHistory } from './genre.js';
+import { TxRow } from './home.js';
 import { ItemsSheet, ItemRows, cleanItems, itemsSum } from './items.js';
 import { Icon, CatIcon } from './icons.js';
 import { MoreSheet, PickSheet, favs, favLabel, savePhotos, shrink, PHOTO_MAX } from './detail.js';
+
+// よく入れる記録(ここ90日で3回以上、同じ カテゴリ・ジャンル・内容・金額)。今の時間帯に入れたことが多いものを前に
+const sameOf = (t) => [t.type, t.cat, t.sub || '', t.memo || '', t.amount].join('|');
+function usualList(all, type, favKeys) {
+  const since = addDays(today(), -90);
+  const hr = new Date().getHours();
+  const m = new Map();
+  for (const t of all) {
+    if (t.type !== type || t.rec || t.src === 'plan' || t.date < since || (!t.memo && !t.sub)) continue;
+    const k = sameOf(t);
+    const o = m.get(k) || { t, n: 0, near: 0 };
+    o.n++;
+    if (t.t && Math.abs(new Date(t.t).getHours() - hr) <= 2) o.near++;
+    m.set(k, o);
+  }
+  return [...m.entries()].filter(([k, o]) => o.n >= 3 && !favKeys.has(k)).sort((a, b) => b[1].n + b[1].near * 1.5 - (a[1].n + a[1].near * 1.5)).slice(0, 6).map(([, o]) => o.t);
+}
+const chipLabel = (t) => `${(t.memo || t.sub || t.cat).slice(0, 12)} ${yen(t.amount)}`;
 
 const TYPES = [
   { v: 'out', label: '支出', color: 'var(--accent)' },
@@ -25,6 +45,7 @@ const lastPay = () => {
   return hit?.pay || '';
 };
 
+const copyLike = (t) => ({ type: t.type, amount: t.amount, cat: t.cat, sub: t.sub, tags: t.tags, memo: t.memo, store: t.store, pay: t.pay });
 const PAY_SHORT = { 'QR・電子マネー': 'QR・電子', 口座引き落とし: '引き落とし' };
 
 // 候補チップ(細分類・タグ共通)。足す・外すもここで。multi のときは複数選べる
@@ -68,8 +89,8 @@ function ChipPicker({ label, list, value, multi, onChange, onStore, placeholder,
 // 大分類 → 細分類 → タグ。細分類を選ぶと、その中のタグ(品目)が出る
 function SubPicker({ cat, value, onChange }) {
   const conf = getConf();
-  return html`<${ChipPicker} label="分類" list=${subsOf(cat, conf)} value=${value} onChange=${onChange} resetKey=${cat}
-    onStore=${(next) => S.setConf({ subs2: { ...(getConf().subs2 || {}), [cat]: next } })} placeholder=${`${cat}の分類(例: 差し入れ)`} />`;
+  return html`<${ChipPicker} label="ジャンル" list=${subsOf(cat, conf)} value=${value} onChange=${onChange} resetKey=${cat}
+    onStore=${(next) => S.setConf({ subs2: { ...(getConf().subs2 || {}), [cat]: next } })} placeholder=${`${cat}のジャンル(例: 読書)`} />`;
 }
 function TagPicker({ cat, sub, value, onChange }) {
   const conf = getConf();
@@ -100,6 +121,8 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   const moreOf = (x) => ({ store: x.store || '', pay: x.pay || '', note: x.note || '', photos: (x.photos || []).map((id) => ({ id })) });
   const [more, setMore] = useState(() => moreOf(editing || init.pay ? init : { ...init, pay: lastPay() }));
   const [subcat, setSubcat0] = useState(init.sub || '');
+  const [subTouched, setSubTouched] = useState(!!init.sub);
+  const [memoFocus, setMemoFocus] = useState(false);
   const [tags, setTags] = useState(init.tags || []);
   // 細分類を変えたら、タグは選び直し
   const setSubcat = (v) => { if (v !== subcat) setTags([]); setSubcat0(v); };
@@ -118,7 +141,9 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   const [sub, setSub] = useState(null); // 'more' | 'items' | 'pick'
   const all = useMemo(() => txs(), [S.getVersion()]);
   const hist = useMemo(() => memoHistory(all), [all]);
+  const sHist = useMemo(() => subHistory(all), [all]);
   const [moreCats, setMoreCats] = useState(false);
+  const todo = useMemo(() => (page ? insights(all, conf).filter((x) => x.level === 'todo') : []), [all]);
   // よく使うカテゴリを前に(ここ90日の回数)
   const usage = useMemo(() => {
     const m = new Map();
@@ -127,9 +152,24 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
     return m;
   }, [all]);
   const baseCats = type === 'inv' ? INV_CATS : catList(type, conf);
-  const cats = [...baseCats].map((c, i) => ({ ...c, i })).sort((a, b) => (usage.get(b.id) || 0) - (usage.get(a.id) || 0) || a.i - b.i);
+  const cats = [...baseCats].map((c, i) => ({ ...c, i })).sort((a, b) => (conf.catSort === 'fixed' ? 0 : (usage.get(b.id) || 0) - (usage.get(a.id) || 0)) || a.i - b.i);
   const LIMIT = 11;
   const shownCats = moreCats || cats.length <= LIMIT + 1 ? cats : (() => { const top = cats.slice(0, LIMIT); const picked = cats.find((c) => c.id === cat); if (picked && !top.some((c) => c.id === cat)) top[LIMIT - 1] = picked; return top; })();
+  // 内容を打つと、前に同じことばで入れた記録を出す(押すとカテゴリ・ジャンル・金額まで入る)
+  const sugg = useMemo(() => {
+    const f = fold(memo);
+    if (!f || editing) return [];
+    const seen = new Set(), out = [];
+    for (const t of all) {
+      if (t.type !== type || !t.memo || t.rec) continue;
+      const k = fold(t.memo);
+      if (seen.has(k) || !k.includes(f) || k === f) continue;
+      seen.add(k);
+      out.push(t);
+      if (out.length >= 5) break;
+    }
+    return out;
+  }, [memo, type, all]);
   const typed = evalExpr(expr);
   // 金額を入れていなければ、内訳の合計を金額にする
   const amount = typed || (type === 'out' ? Math.max(0, itemsSum(items)) : 0);
@@ -141,14 +181,22 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
       if (g && cats.some((c) => c.id === g)) setCat(g);
     }
   }, [memo]);
+  // ジャンルを、内容・前の記録から自動で選ぶ(自分で選んだら、そちらが優先)
+  useEffect(() => {
+    if (subTouched || editing || type === 'inv' || !cat) return;
+    const g = guessSub({ cat, memo, store: more.store, items }, sHist, conf);
+    setSubcat0(g ? g.sub : '');
+    if (g?.tags?.length) setTags(g.tags);
+  }, [memo, cat]);
   useEffect(() => {
     if (!cats.some((c) => c.id === cat)) { const l = lastCatOf(type); setCat(l && cats.some((c) => c.id === l) ? l : null); setSubcat0(''); setTags([]); }
   }, [type]);
 
   // 前の記録・よく使う記録を、そのまま入れる
-  const fill = (x) => {
+  const fill = (x, keepAmount) => {
     setType(x.type || 'out');
-    setExpr(x.amount ? String(Math.abs(x.amount)) : '');
+    if (!(keepAmount && evalExpr(expr))) setExpr(x.amount ? String(Math.abs(x.amount)) : '');
+    setSubTouched(!!x.sub);
     setCat(x.cat);
     setCatTouched(true);
     setMemo(x.memo || '');
@@ -192,6 +240,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
       setKp(false);
       setMore((m) => moreOf({ pay: m.pay }));
       setCatTouched(false);
+      setSubTouched(false);
       midRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       app.toast(done, () => S.remove(id));
       return;
@@ -211,28 +260,31 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   const regLabel = editing ? '直して保存する' : (type === 'in' ? '収入' : type === 'inv' ? '投資' : '支出') + 'を記録する';
   const seg = html`<${Seg} value=${type} onChange=${setType} options=${TYPES} />`;
   const favList = !editing ? favs().filter((f) => f.type === type).slice(0, 8) : [];
+  const usual = useMemo(() => (editing ? [] : usualList(all, type, new Set(favList.map(sameOf)))), [all, type, editing]);
   const top = html`
-      ${favList.length > 0 && html`<div class="row-chips favs">${favList.map((f) => html`<button key=${f.id} class="chip small" onClick=${() => { vibrate(5); fill(f); }}>${favLabel(f)}</button>`)}</div>`}
+      ${(favList.length > 0 || usual.length > 0) && html`<div class="row-chips favs">${favList.map((f) => html`<button key=${f.id} class="chip small" onClick=${() => { vibrate(5); fill(f); }}><span class="star">★</span>${favLabel(f)}</button>`)}${usual.map((t) => html`<button key=${t.id} class="chip small" onClick=${() => { vibrate(5); fill(copyLike(t)); }}>${chipLabel(t)}</button>`)}</div>`}
       <div class="frow"><span class="fl">日付</span>
         <button class="dn" onClick=${() => setDate(addDays(date, -1))} aria-label="前の日">‹</button>
         <label class="dpill"><b>${+date.slice(5, 7)}月${+date.slice(8)}日(${mdw(date).slice(-2, -1)})</b>${date.slice(0, 4) !== today().slice(0, 4) && html`<small>${date.slice(0, 4)}年</small>`}<input ref=${dateRef} type="date" value=${date} onChange=${(e) => e.target.value && setDate(e.target.value)} class="hidden-date" /></label>
         <button class="dn" onClick=${() => setDate(addDays(date, 1))} aria-label="次の日">›</button>
-        ${date !== today() && html`<button class="today-btn" onClick=${() => setDate(today())}>今日</button>`}</div>
-      <div class="frow"><span class="fl">内容</span><input class="memo" placeholder="なくてもOK" value=${memo} onFocus=${() => setKp(false)} onChange=${(e) => setMemo(e.target.value)} maxLength="60" />${!editing && html`<button class="hist-btn" onClick=${() => setSub('pick')}>前から</button>`}</div>
+        ${date !== today() ? html`<button class="today-btn" onClick=${() => setDate(today())}>今日</button>` : html`<button class="today-btn" onClick=${() => setDate(addDays(today(), -1))}>昨日</button>`}</div>
+      <div class="frow"><span class="fl">内容</span><input class="memo" placeholder="なくてもOK" value=${memo} onFocus=${() => { setKp(false); setMemoFocus(true); }} onBlur=${() => setMemoFocus(false)} onChange=${(e) => setMemo(e.target.value)} maxLength="60" />${!editing && html`<button class="hist-btn" onClick=${() => setSub('pick')}>前から</button>`}</div>
+      ${memoFocus && sugg.length > 0 && html`<div class="memo-sugg">${sugg.map((x) => html`<button key=${x.id} onMouseDown=${(e) => e.preventDefault()} onClick=${() => { vibrate(5); fill(copyLike(x), true); setMemoFocus(false); document.activeElement?.blur?.(); }}>
+        <span class="ms-m">${x.memo}</span><small>${[x.cat, x.sub].filter(Boolean).join('・')}</small><b class="num">${yen(x.amount)}</b></button>`)}</div>`}
       <div class="frow" style=${{ '--ac': accent }}><span class="fl">金額</span>
         <button class=${'afield' + (kp ? ' on' : '')} aria-expanded=${kp} aria-label=${`金額 ${amount}円。押すとテンキー`} onClick=${() => { vibrate(5); document.activeElement?.blur?.(); setKp(!kp); }}><b class="num">${amount ? amount.toLocaleString('ja-JP') : '0'}</b>${/[+\-×÷]/.test(expr) && html`<small class="expr">${expr}</small>`}</button><span class="fu">円</span></div>
       ${tx?.pending && html`<div class="note warn">仮の金額で入っています。明細を見て、金額を直して保存してください。</div>`}
       <div class="cat-grid">
         ${shownCats.map((c) => {
           const ci = catInfo(c.id, conf);
-          return html`<button key=${c.id} class=${'cat' + (cat === c.id ? ' on' : '')} aria-pressed=${cat === c.id} style=${{ '--cc': type === 'inv' ? 'var(--c-inv)' : ci.color }} onClick=${() => { vibrate(5); if (c.id !== cat) setSubcat(''); setCat(c.id); setCatTouched(true); }}>
+          return html`<button key=${c.id} class=${'cat' + (cat === c.id ? ' on' : '')} aria-pressed=${cat === c.id} style=${{ '--cc': type === 'inv' ? 'var(--c-inv)' : ci.color }} onClick=${() => { vibrate(5); if (c.id !== cat) { setSubcat(''); setSubTouched(false); } setCat(c.id); setCatTouched(true); if (!amount && conf.autoPad !== false && !kp) { document.activeElement?.blur?.(); setKp(true); } }}>
             <${CatIcon} id=${c.id} conf=${conf} /><span class="cn">${c.id}</span></button>`;
         })}
         ${shownCats.length < cats.length
           ? html`<button class="cat more" onClick=${() => setMoreCats(true)}><${Icon} k="list" /><span class="cn">ほか${cats.length - shownCats.length}つ</span></button>`
           : type !== 'inv' && html`<button class="cat more" onClick=${() => { if (!page) onClose(); app.open('cats'); }}><${Icon} k="edit" /><span class="cn">編集</span></button>`}
       </div>
-      ${type !== 'inv' && cat && html`<${SubPicker} cat=${cat} value=${subcat} onChange=${setSubcat} />`}
+      ${type !== 'inv' && cat && html`<${SubPicker} cat=${cat} value=${subcat} onChange=${(v) => { setSubTouched(true); setSubcat(v); }} />`}
       ${type !== 'inv' && cat && subcat && html`<${TagPicker} cat=${cat} sub=${subcat} value=${tags} onChange=${setTags} />`}
       ${type === 'out' && html`<div class="pick-row"><span class="fl">払い方</span><div class="pick-body"><div class="row-chips wrap">${[...PAY, ...(more.pay && !PAY.includes(more.pay) ? [more.pay] : [])].map((p) => html`<button key=${p} class=${'chip small' + (more.pay === p ? ' on' : '')} aria-pressed=${more.pay === p} onClick=${() => { vibrate(5); setMore((m) => ({ ...m, pay: m.pay === p ? '' : p })); }}>${PAY_SHORT[p] || p}</button>`)}</div></div></div>`}`;
   const filled = [more.photos.length ? `写真${more.photos.length}` : '', more.store, more.note ? 'メモ' : '', items.length ? `内訳${items.length}` : ''].filter(Boolean).join('・');
@@ -256,11 +308,15 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   if (page) {
     const key = periodKeyOf(today(), conf.startDay);
     const s = summary(all, key, conf);
+    const todayList = all.filter((t) => t.date === today() && !t.rec && t.src !== 'plan');
     return html`<${React.Fragment}><div class="entry-page">
     <header class="bar"><span class="bar-l"></span>${seg}<button class="icon-btn" onClick=${() => setShowReceipt(true)} aria-label="レシートを読む"><${Icon} k="camera" /></button></header>
     <div class="ep-mid entry" ref=${midRef}>
       <${Totals} compact title="今月の合計" s=${s} onClick=${() => app.go('records')}>${conf.budget > 0 && html`<span class="tt-bud">${conf.budget - s.out >= 0 ? `予算まで あと ${yen(conf.budget - s.out)}` : `予算を ${yen(s.out - conf.budget)} 超過`}</span>`}</${Totals}>
-      ${top}</div>
+      ${todo.length > 0 && html`<button class="strip warn" onClick=${() => (todo[0].tx ? app.edit(S.getOne(todo[0].tx)) : app.go(todo[0].go || 'recs'))}><span>確認してほしいこと ${todo.length}件(${todo[0].title})</span><span class="chev">›</span></button>`}
+      ${top}
+      ${todayList.length > 0 && html`<div class="today-list"><button class="tl-h" onClick=${() => app.go('records')}><span>今日の記録 ${todayList.length}件</span><b class="num">${yen(todayList.filter((t) => t.type === 'out').reduce((a, t) => a + t.amount, 0))}</b><span class="chev">›</span></button>
+        ${todayList.slice(0, 4).map((t) => html`<${TxRow} key=${t.id} t=${t} conf=${conf} />`)}</div>`}</div>
     <div class="ep-bot">${tools}${pad}${reg(() => {})}</div>
   </div>${subs}</${React.Fragment}>`;
   }

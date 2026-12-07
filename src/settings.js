@@ -7,7 +7,7 @@ import { txs, getConf, monthlyOf, cashAt, upcoming, summary } from './calc.js';
 import * as S from './store.js';
 import { getKey, setKey, lsSet, lsGet } from './api.js';
 
-export const VERSION = '2.2.0';
+export const VERSION = '3.0.0';
 
 // 明るさ: 端末に合わせる / ライト / ダーク(この端末だけの設定)
 export function applyTheme(t) {
@@ -111,10 +111,19 @@ export function Settings() {
       <button class="row" onClick=${() => app.go('recs')}><span class="rm"><span class="rt">固定費・サブスク・給料</span><small>${S.all('rec').filter((r) => r.active !== false).length}件・毎回自動で記録</small></span><span class="chev">›</span></button>
       <button class="row" onClick=${() => app.go('items')}><span class="rm"><span class="rt">買ったものをさがす</span></span><span class="chev">›</span></button>
       <button class="row" onClick=${() => app.open('cats')}><span class="rm"><span class="rt">カテゴリを足す・隠す</span></span><span class="chev">›</span></button>
+      <button class="row" onClick=${() => app.open('genre')}><span class="rm"><span class="rt">ジャンルとタグを整える</span><small>例: 趣味 → 読書 → 小説</small></span><span class="chev">›</span></button>
+      <button class="row" onClick=${() => app.go('sort')}><span class="rm"><span class="rt">ジャンルを振り分ける</span><small>ジャンルが付いていない記録にまとめて付ける</small></span><span class="chev">›</span></button>
       <label class="row"><span class="rm"><span class="rt">月の始まり</span><small>給料日にすると、給料日から1か月</small></span>
         <select value=${conf.startDay} onChange=${(e) => S.setConf({ startDay: +e.target.value })}>${Array.from({ length: 28 }, (_, i) => html`<option key=${i} value=${i + 1}>${i + 1}日から</option>`)}</select></label>
       <button class="row" onClick=${() => app.open('cash')}><span class="rm"><span class="rt">手元のお金</span><small>${cash == null ? '未設定(総資産に入れるなら設定)' : yen(cash)}</small></span><span class="chev">›</span></button>
       <button class="row" onClick=${() => app.open('goal')}><span class="rm"><span class="rt">貯める目標</span><small>${goal?.amount ? `${goal.name || '目標'} ${yen(goal.amount)}` : '未設定'}</small></span><span class="chev">›</span></button>
+    </div>
+
+    <h4 class="grp">入力</h4>
+    <div class="sec flush">
+      <label class="row"><span class="rm"><span class="rt">カテゴリを押したらテンキーを出す</span><small>金額がまだ0円のときだけ</small></span><input type="checkbox" class="sw" checked=${conf.autoPad !== false} onChange=${(e) => S.setConf({ autoPad: e.target.checked })} /></label>
+      <label class="row"><span class="rm"><span class="rt">カテゴリの並び</span><small>いつも同じ順にすると、押す場所が変わらない</small></span>
+        <select value=${conf.catSort === 'fixed' ? 'fixed' : 'usage'} onChange=${(e) => S.setConf({ catSort: e.target.value })}><option value="usage">よく使う順</option><option value="fixed">いつも同じ順</option></select></label>
     </div>
 
     <h4 class="grp">見た目</h4>

@@ -20,6 +20,8 @@ import { ItemsPage } from './items.js';
 import { Settings, Recs, RecSheet, BudgetSheet, CatsSheet, PurgeSheet, applyColors, applyTheme } from './settings.js';
 import { EntrySheet, ImportSheet, ReceiptSheet } from './input.js';
 import { vibrate } from './util.js';
+import { SortPage, GenreSheet } from './genre.js';
+import { GenrePage, HabitsPage } from './review.js';
 
 takeKeyFromUrl();
 applyColors(lsJson('kakeibo:colors', { skin: lsGet('kakeibo:skin') || 'orange' }));
@@ -29,7 +31,7 @@ const route = () => location.hash.replace(/^#\/?/, '') || 'input';
 
 // 下のタブ: 入力 / カレンダー / レポート / 資産 / その他。1段下の画面でも、どのタブの中にいるかを光らせる
 const TABS = [['input', '入力', 'edit'], ['records', 'カレンダー', 'cal'], ['report', 'レポート', 'pie'], ['assets', '資産', 'chart'], ['settings', 'その他', 'more']];
-const PARENT = { stock: 'assets', port: 'assets', earnings: 'assets', compare: 'assets', items: 'report', cat: 'report', trend: 'report', tips: 'report', forecast: 'report', budget: 'report', recs: 'settings' };
+const PARENT = { stock: 'assets', port: 'assets', earnings: 'assets', compare: 'assets', items: 'report', cat: 'report', trend: 'report', tips: 'report', forecast: 'report', budget: 'report', recs: 'settings', sort: 'report', genre: 'report', habits: 'report' };
 
 function App() {
   useStore();
@@ -75,7 +77,7 @@ function App() {
     input: () => html`<${EntrySheet} page />`,
     records: () => html`<${Records} />`,
     report: () => html`<${Report} key=${arg || ''} start=${arg} />`,
-    cat: () => html`<${CatPage} key=${r} mode=${arg} cat=${dec(parts[2])} start=${parts[3]} end=${parts[4]} />`,
+    cat: () => html`<${CatPage} key=${r} mode=${arg} cat=${dec(parts[2])} start=${parts[3]} end=${parts[4]} sub0=${parts[5] == null ? null : dec(parts[5])} />`,
     trend: () => html`<${TrendPage} />`,
     tips: () => html`<${TipsPage} />`,
     forecast: () => html`<${ForecastPage} />`,
@@ -88,6 +90,9 @@ function App() {
     stock: () => html`<${StockDetail} key=${arg} symbol=${dec(arg)} qv=${qv} />`,
     settings: () => html`<${Settings} />`,
     recs: () => html`<${Recs} />`,
+    genre: () => html`<${GenrePage} />`,
+    habits: () => html`<${HabitsPage} />`,
+    sort: () => html`<${SortPage} key=${arg || ''} initialCat=${dec(arg)} />`,
   };
   const body = (PAGES[page] || PAGES.records)();
   const tab = PARENT[page] || (PAGES[page] ? page : 'records');
@@ -108,6 +113,7 @@ function App() {
     goal: () => html`<${GoalSheet} onClose=${close} />`,
     budget: () => html`<${BudgetSheet} onClose=${close} />`,
     cats: () => html`<${CatsSheet} onClose=${close} />`,
+    genre: () => html`<${GenreSheet} initialCat=${sh.arg} onClose=${close} />`,
     purge: () => html`<${PurgeSheet} onClose=${close} />`,
     note: () => html`<${NoteSheet} key=${sh.arg?.id || sh.arg?.date} note=${sh.arg} onClose=${close} />`,
     snap: () => html`<${SnapSheet} key=${sh.arg?.month} month=${sh.arg?.month} onClose=${close} />`,

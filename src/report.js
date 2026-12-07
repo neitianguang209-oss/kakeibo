@@ -9,6 +9,7 @@ import { yen, pct, today, periodKeyOf, periodOf, addMonths, sum, catInfo, short,
 import { txs, summary, getConf, insights, nextMonthPlan, monthLabel } from './calc.js';
 import * as S from './store.js';
 import { shortName } from './assets.js';
+import { ReviewCard, CatMonthTable } from './review.js';
 
 const mergeCats = (arrs) => {
   const m = new Map();
@@ -68,6 +69,10 @@ export function Report({ start }) {
   const months = sums.filter((x) => x.out > 0 || x.in > 0).length || 1;
   const budget = conf.budget || 0;
   const itemN = s.list.filter((t) => t.items?.length).length;
+  // 前の月(同じ長さ)との差。月間のときだけ
+  const prevS = isM ? summary(list, addMonths(key, -1), conf) : null;
+  const prevOf = (cat) => (mode === 'out' ? prevS?.byCat : mode === 'in' ? prevS?.incByCat : null)?.find((x) => x.cat === cat)?.amount || 0;
+  const noSub = s.list.filter((t) => t.type === 'out' && !t.sub && !t.rec).length;
   const openCat = (cat) => app.go(mode === 'inv' ? 'assets/port' : ['cat', mode, encodeURIComponent(cat), s.start, s.end].join('/'));
   const link = (label, to, value) => html`<button class="row" onClick=${() => app.go(to)}><span class="rm"><span class="rt">${label}</span></span>${value && html`<span class="rv"><em class="num">${value}</em></span>`}<span class="chev">›</span></button>`;
 
@@ -78,6 +83,7 @@ export function Report({ start }) {
     ${view === 'all' && html`<div class="mpill"><div class="mp-c"><b>全期間</b><small>(${+firstKey.slice(0, 4)}年${+firstKey.slice(5)}月〜いま)</small></div></div>`}
 
     <${Totals} title=${isM ? totalTitle(key, conf.startDay) : view === 'year' ? `${yr}年の合計` : '全期間の合計'} s=${s} />
+    ${isM && html`<${ReviewCard} s=${s} conf=${conf} list=${list} />`}
     ${!isM && html`<div class="per-month">1か月あたり 支出 ${yen(s.out / months)}・収入 ${yen(s.in / months)}</div>`}
 
     <div class="utabs" role="tablist">${[['out', '支出'], ['in', '収入'], ['inv', '投資']].map(([v, l]) => html`<button key=${v} role="tab" aria-selected=${mode === v} class=${mode === v ? 'on' : ''} onClick=${() => set({ mode: v })}>${l}</button>`)}</div>
@@ -85,12 +91,15 @@ export function Report({ start }) {
       <div class="donut-wrap"><${Donut} data=${donut} size=${230} thick=${52} labels center=${yen(tot)} sub=${word} picked=${picked} onPick=${setPicked} /></div>
       <div class="sec flush">${rows.map((r, i) => html`<button key=${r.cat} class="row cat-row" onClick=${() => openCat(r.cat)}>
         <span class="ri"><${CatIcon} id=${mode === 'inv' ? '積立' : r.cat} conf=${conf} /></span>
-        <span class="rm"><span class="rt">${r.cat}</span><span class="share"><i style=${{ width: `${(r.amount / (tot || 1)) * 100}%`, background: colorOf(r, i) }}></i></span></span>
+        <span class="rm"><span class="rt">${r.cat}${isM && mode !== 'inv' && key !== curKey && (() => { const d = r.amount - prevOf(r.cat); return Math.abs(d) >= 100 ? html`<small class=${'mdiff ' + (d > 0 ? 'up' : 'dn')}>${d > 0 ? '+' : '−'}${short(Math.abs(d))}</small>` : null; })()}</span><span class="share"><i style=${{ width: `${(r.amount / (tot || 1)) * 100}%`, background: colorOf(r, i) }}></i></span></span>
         <span class="rv"><b class="num">${yen(r.amount)}</b><em class="num">${((r.amount / (tot || 1)) * 100).toFixed(1)}%</em></span><span class="chev">›</span></button>`)}</div>`
       : html`<${Empty} title=${`この期間の${word}はまだありません`} />`}
 
     <h4 class="grp">もっとくわしく</h4>
     <div class="sec flush">
+      ${link('ジャンル別', 'genre', noSub ? `ジャンルなし ${noSub}件` : '')}
+      ${link('お金の使い方のくせ', 'habits')}
+      ${link('ジャンルを振り分ける', 'sort')}
       ${link('月ごとの推移', 'trend')}
       ${link('予算', 'budget', budget > 0 && isM ? (budget - s.out >= 0 ? `あと ${yen(budget - s.out)}` : `${yen(s.out - budget)} 超過`) : '')}
       ${link('買ったもの', 'items', itemN ? `内訳つき ${itemN}件` : '')}
@@ -104,7 +113,7 @@ export function Report({ start }) {
 }
 
 // ---- カテゴリ1つ: 合計 → 月ごとの動き → 記録(押すと中身)
-export function CatPage({ mode, cat, start, end }) {
+export function CatPage({ mode, cat, start, end, sub0 }) {
   const conf = getConf();
   const list = txs();
   const of = (t) => t.type === mode && (t.cat || (mode === 'in' ? 'その他収入' : 'その他')) === cat;
@@ -112,9 +121,8 @@ export function CatPage({ mode, cat, start, end }) {
   const total = sum(rows, (t) => t.amount);
   const endKey = periodKeyOf(end < today() ? end : today(), conf.startDay);
   const keys = Array.from({ length: 6 }, (_, i) => addMonths(endKey, i - 5));
-  const vals = keys.map((k) => { const p = periodOf(k, conf.startDay); return sum(list.filter((t) => of(t) && t.date >= p.start && t.date <= p.end), (t) => t.amount); });
   const [limit, setLimit] = useState(100);
-  const [pickSub, setPickSub] = useState(null);
+  const [pickSub, setPickSub] = useState(sub0 != null && sub0 !== '' ? sub0 : null);
   const bySub = [...groupBy(rows, (t) => t.sub || '')].map(([k, l]) => ({ k, n: l.length, a: sum(l, (t) => t.amount) })).sort((a, b) => !a.k - !b.k || b.a - a.a);
   const hasSub = bySub.some((x) => x.k);
   const [pickTag, setPickTag] = useState(null);
@@ -128,9 +136,13 @@ export function CatPage({ mode, cat, start, end }) {
   const subTotal = sum(subRows, (t) => t.amount);
   const shown = !hasTag || pickTag == null ? subRows : subRows.filter((t) => (pickTag ? (t.tags || []).includes(pickTag) : !(t.tags || []).length));
   const chooseSub = (k) => { setPickSub(pickSub === k ? null : k); setPickTag(null); };
+  // 棒グラフは、選んだジャンル・タグに合わせる
+  const narrow = (t) => (pickSub == null || (t.sub || '') === pickSub) && (pickTag == null || (pickTag ? (t.tags || []).includes(pickTag) : !(t.tags || []).length));
+  const vals = keys.map((k) => { const p = periodOf(k, conf.startDay); return sum(list.filter((t) => of(t) && narrow(t) && t.date >= p.start && t.date <= p.end), (t) => t.amount); });
+  const allVals = keys.map((k) => { const p = periodOf(k, conf.startDay); return sum(list.filter((t) => of(t) && t.date >= p.start && t.date <= p.end), (t) => t.amount); });
   const budget = mode === 'out' ? conf.catBudgets?.[cat] : 0;
   const oneMonth = (new Date(end) - new Date(start)) / 864e5 < 32;
-  const prev = vals.slice(2, 5).filter((v) => v > 0);
+  const prev = allVals.slice(2, 5).filter((v) => v > 0);
   const avg = prev.length ? sum(prev) / prev.length : 0;
   return html`<div class="page catpage">
     <${PageHead} title=${cat} />
@@ -142,10 +154,10 @@ export function CatPage({ mode, cat, start, end }) {
       </div></div>
     <section class="card">
       <${Bars} labels=${keys.map((k) => +k.slice(5) + '月')} height=${150} fmt=${(v, full) => (full ? yen(v) : short(v))}
-        series=${[{ key: 'v', label: cat, color: catInfo(cat, conf).color, values: vals }]} />
+        series=${[{ key: 'v', label: [cat, pickSub, pickTag].filter(Boolean).join(' › '), color: catInfo(cat, conf).color, values: vals }]} />
     </section>
     ${hasSub && html`<div class="sec flush">${bySub.map((x) => html`<button key=${x.k || 'none'} class=${'row sub-row' + (pickSub === x.k ? ' on' : '')} aria-pressed=${pickSub === x.k} onClick=${() => chooseSub(x.k)}>
-      <span class="rm"><span class="rt">${x.k || '分類なし'}</span><small>${x.n}件</small></span>
+      <span class="rm"><span class="rt">${x.k || 'ジャンルなし'}</span><small>${x.n}件</small></span>
       <span class="rv"><b class="num">${yen(x.a)}</b><em class="num">${((x.a / (total || 1)) * 100).toFixed(1)}%</em></span></button>`)}</div>`}
     ${hasTag && html`<h4 class="grp">${pickSub}のタグ</h4><div class="sec flush">${byTag.map((x) => html`<button key=${x.k || 'none'} class=${'row sub-row' + (pickTag === x.k ? ' on' : '')} aria-pressed=${pickTag === x.k} onClick=${() => setPickTag(pickTag === x.k ? null : x.k)}>
       <span class="rm"><span class="rt">${x.k || 'タグなし'}</span><small>${x.n}件</small></span>
@@ -187,6 +199,7 @@ export function TrendPage() {
         ${cols.slice().reverse().map((x) => html`<button key=${x.key} class="tm-r" style=${{ width: '100%' }} onClick=${() => { if (!span) return; memory.view = 'month'; memory.key = x.key; app.go('report'); }}><span>${label(x)}</span><span class="num">${short(x.in)}</span><span class="num">${short(x.out)}</span><span class=${'num ' + (x.in - x.out >= 0 ? 'in' : 'out')}>${x.in ? Math.round(((x.in - x.out) / x.in) * 100) + '%' : '—'}</span></button>`)}
       </div>
     </section>
+    ${span > 0 && html`<${CatMonthTable} keys=${keys} list=${list} conf=${conf} />`}
     <div class="bottom-space"></div>
   </div>`;
 }
