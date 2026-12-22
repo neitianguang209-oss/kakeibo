@@ -26,16 +26,18 @@ export const ITEM_TAGS = [
 export const tagIcon = (id) => ITEM_TAGS.find((t) => t.id === id)?.icon || '🔖';
 
 // 品名からタグを推し量る(上から順に当てる。当たらなければ空)
+const FROZEN_VEG = /(冷凍|フローズン).*(ほうれん草|かぼちゃ|ブロッコリー|ねぎ|しいたけ|きのこ|いんげん|オクラ|さといも|里芋|枝豆|ベジタブル|野菜)|(野菜|ベジタブル).*ミックス|ミックスベジタブル|オクラスライス/;
 const TAG_HINTS = [
+  [FROZEN_VEG, '野菜・果物'],
   [/冷凍|カップ(麺|ヌードル|スープ)|インスタント|レトルト/, '冷凍・即席'],
   [/弁当|おにぎり|惣菜|総菜|サンドイッチ|サンド$|唐揚げ|からあげ|コロッケ|サラダチキン/, '惣菜・弁当'],
   [/ビール|発泡酒|チューハイ|酎ハイ|ハイボール|ワイン|日本酒|焼酎|サワー/, 'お酒'],
   [/お茶|緑茶|麦茶|紅茶|コーヒー|カフェラテ|ジュース|コーラ|炭酸|サイダー|天然水|ミネラル|飲料|ドリンク|豆乳/, '飲み物'],
   [/チョコ|クッキー|ビスケット|ポテトチップ|ポテチ|グミ|アイス|プリン|ゼリー|菓子|キャンディ|飴|ケーキ|せんべい|ドーナツ/, 'お菓子'],
-  [/納豆|豆腐|油揚げ|厚揚げ|卵|たまご|玉子|牛乳|ヨーグルト|チーズ|バター/, '卵・乳・豆腐'],
-  [/醤油|しょうゆ|味噌|みそ|塩|砂糖|酢|油$|オイル|ドレッシング|マヨネーズ|ケチャップ|ソース|だし|コンソメ|カレールー|たれ$/, '調味料'],
-  [/米$|ごはん|ご飯|パン|食パン|うどん|そば|パスタ|スパゲ|ラーメン|そうめん|中華麺|焼きそば|シリアル|絹美人/, '米・パン・麺'],
-  [/もやし|キャベツ|レタス|玉ねぎ|たまねぎ|にんじん|人参|じゃがいも|トマト|きゅうり|なす|ピーマン|ねぎ|ネギ|ほうれん草|小松菜|大根|白菜|ブロッコリー|きのこ|しめじ|えのき|まいたけ|バナナ|りんご|みかん|いちご|ぶどう|野菜|果物/, '野菜・果物'],
+  [/納豆|豆腐|絹美人|油揚げ|厚揚げ|卵|たまご|玉子|牛乳|ヨーグルト|チーズ|バター/, '卵・乳・豆腐'],
+  [/醤油|しょうゆ|味噌|みそ|塩|砂糖|酢|油$|オイル|ドレッシング|マヨネーズ|ケチャップ|ソース|だし|コンソメ|カレールー|たれ$|かつお節|花かつお|わかめ|ひじき|昆布|のり$/, '調味料'],
+  [/米$|ごはん|ご飯|パン|食パン|うどん|そば|パスタ|スパゲ|ラーメン|そうめん|中華麺|焼きそば|シリアル|無洗米|白米/, '米・パン・麺'],
+  [/もやし|枝豆|かぼちゃ|オクラ|さといも|里芋|しいたけ|キャベツ|レタス|玉ねぎ|たまねぎ|にんじん|人参|じゃがいも|トマト|きゅうり|なす|ピーマン|ねぎ|ネギ|ほうれん草|小松菜|大根|白菜|ブロッコリー|きのこ|しめじ|えのき|まいたけ|バナナ|りんご|みかん|いちご|ぶどう|野菜|果物/, '野菜・果物'],
   [/豚|鶏|牛肉|ひき肉|挽肉|むね肉|もも肉|ハム|ベーコン|ウインナー|ソーセージ|ちくわ|かまぼこ|鮭|さけ|さば|まぐろ|刺身|魚|えび|いか/, '肉・魚'],
   [/ティッシュ|トイレット|洗剤|柔軟剤|ラップ|ホイル|スポンジ|ゴミ袋|電池|キッチンペーパー|レジ袋|ポリ袋/, '日用品'],
   [/シャンプー|コンディショナー|歯磨|歯ブラシ|化粧|洗顔|乳液|リップ|ファンデ|日焼け|マスク|生理|ばんそうこう|薬/, 'コスメ・衛生'],
@@ -45,6 +47,14 @@ const TAG_HINTS = [
 ];
 export const guessTag = (name, cat) => TAG_HINTS.find(([re]) => re.test(String(name || '').normalize('NFKC')))?.[1] || (cat === '外食' || cat === '学食' ? '外食メニュー' : '');
 
+// 品目のタグ。空のときは品名から、冷凍の野菜は「野菜・果物」に数える(本人が選び直したもの fix はそのまま)
+export function itemTag(x, cat) {
+  if (x.fix && x.tag) return x.tag;
+  if (x.tag === '野菜' || x.tag === '果物') return '野菜・果物';
+  if (x.tag === '冷凍・即席' && FROZEN_VEG.test(String(x.n || '').normalize('NFKC'))) return '野菜・果物';
+  return x.tag && x.tag !== 'そのほか' ? x.tag : guessTag(x.n, cat) || x.tag || '';
+}
+
 // 保存する形にそろえる(空の行は捨てる)
 export function cleanItems(list, cat) {
   return (list || [])
@@ -53,7 +63,7 @@ export function cleanItems(list, cat) {
       const a = Math.round(+x.a || 0);
       const q = +x.q > 1 ? Math.round(+x.q) : undefined;
       const tag = x.tag || guessTag(n, cat) || undefined;
-      return { n, a, ...(q ? { q } : {}), ...(tag ? { tag } : {}) };
+      return { n, a, ...(q ? { q } : {}), ...(tag ? { tag } : {}), ...(x.fix && x.tag ? { fix: true } : {}) };
     })
     .filter((x) => x.n || x.a);
 }
@@ -63,13 +73,15 @@ export const itemText = (t) => [t.store, ...(t.items || []).map((x) => `${x.n} $
 const toNum = (v) => { const s = String(v).normalize('NFKC').replace(/[^\d\-]/g, ''); return s === '' || s === '-' ? s : +s; };
 
 // ---- 内訳を開いて見る
-export function ItemLines({ t, hl = '' }) {
+export function ItemLines({ t, hl = '', onTag }) {
   const list = t.items || [];
   const diff = t.amount - itemsSum(list);
   const f = fold(hl);
   return html`<div class="items">
     ${list.map((x, i) => html`<div key=${i} class=${'it-line' + (f && fold(`${x.n} ${x.tag || ''}`).includes(f) ? ' hit' : '')}>
-      <span class="it-i">${tagIcon(x.tag)}</span><span class="it-n">${x.n || '(名前なし)'}${x.q ? ` ×${x.q}` : ''}<small>${x.tag || ''}</small></span><b class="num">${yen(x.a)}</b></div>`)}
+      <span class="it-i">${tagIcon(itemTag(x, t.cat))}</span><span class="it-n">${x.n || '(名前なし)'}${x.q ? ` ×${x.q}` : ''}${onTag
+        ? html`<select class="it-sel" value=${itemTag(x, t.cat)} onChange=${(e) => onTag(i, e.target.value)} aria-label=${`${x.n}のジャンル`}><option value="">ジャンルを選ぶ</option>${ITEM_TAGS.map((g) => html`<option key=${g.id} value=${g.id}>${g.id}</option>`)}</select>`
+        : html`<small>${itemTag(x, t.cat)}</small>`}</span><b class="num">${yen(x.a)}</b></div>`)}
     ${Math.abs(diff) >= 1 && html`<div class="it-line rest"><span class="it-i"></span><span class="it-n">${diff > 0 ? '税・そのほか(内訳にない分)' : '値引き・ポイントなど'}</span><b class="num">${yen(diff)}</b></div>`}
   </div>`;
 }
@@ -81,7 +93,7 @@ export function ItemRows({ items, onChange, cat }) {
     ${items.map((x, i) => html`<div key=${i} class="it-row">
       <input class="it-name" value=${x.n || ''} placeholder="品名" maxLength="60" onChange=${(e) => upd(i, { n: e.target.value, tag: x.tag || guessTag(e.target.value, cat) })} />
       <input class="it-amt num" inputmode="numeric" value=${x.a ?? ''} placeholder="円" onChange=${(e) => upd(i, { a: toNum(e.target.value) })} />
-      <select class="it-tag" value=${x.tag || ''} onChange=${(e) => upd(i, { tag: e.target.value })} aria-label="タグ"><option value="">タグ</option>${ITEM_TAGS.map((g) => html`<option key=${g.id} value=${g.id}>${g.icon} ${g.id}</option>`)}</select>
+      <select class="it-tag" value=${x.tag || ''} onChange=${(e) => upd(i, { tag: e.target.value, fix: true })} aria-label="タグ"><option value="">タグ</option>${ITEM_TAGS.map((g) => html`<option key=${g.id} value=${g.id}>${g.icon} ${g.id}</option>`)}</select>
       <button class="icon-btn" aria-label="この行を消す" onClick=${() => onChange(items.filter((_, j) => j !== i))}>✕</button>
     </div>`)}
     <button class="text-btn" onClick=${() => onChange([...items, { n: '', a: '', tag: '' }])}>＋ 品目を足す</button>
@@ -109,7 +121,7 @@ export function allItems(list) {
   const out = [];
   for (const t of list) {
     if (t.type !== 'out' || !t.items?.length) continue;
-    t.items.forEach((x, i) => out.push({ ...x, tag: x.tag || 'そのほか', key: t.id + ':' + i, date: t.date, cat: t.cat, store: t.store || t.memo || '', t }));
+    t.items.forEach((x, i) => out.push({ ...x, tag: itemTag(x, t.cat) || 'そのほか', key: t.id + ':' + i, date: t.date, cat: t.cat, store: t.store || t.memo || '', t }));
   }
   return out;
 }

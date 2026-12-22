@@ -4,7 +4,8 @@ import { html, Sheet, Seg, Field, Empty, useApp } from './ui.js';
 import { Icon, CatIcon } from './icons.js';
 import { ItemLines } from './items.js';
 import { txs, getConf } from './calc.js';
-import { yen, uid, today, mdw, md } from './util.js';
+import { byItems } from './breakdown.js';
+import { yen, uid, today, mdw, md, subsOf } from './util.js';
 import * as S from './store.js';
 
 // ---- 画像を小さくする(写真はクラウドにも送るので、小さめに残す)
@@ -168,6 +169,18 @@ export function TxDetail({ id, onClose }) {
     close();
     app.toast('消しました', () => S.restore(t.id));
   };
+  // ジャンルは、ここで押すだけで変えられる
+  const subs = t.type === 'out' || t.type === 'in' ? subsOf(t.cat, conf) : [];
+  const subChips = t.sub && !subs.includes(t.sub) ? [t.sub, ...subs] : subs;
+  const setSub = async (s) => {
+    const before = { ...t };
+    const next = { ...t, sub: s };
+    if (t.sub === s) delete next.sub;
+    delete next.tags;
+    await S.save('tx', next);
+    app.toast(next.sub ? `ジャンルを「${s}」にしました` : 'ジャンルを外しました', () => S.save('tx', before));
+  };
+  const setItemTag = (i, tag) => S.save('tx', { ...t, items: t.items.map((x, j) => { if (j !== i) return x; const n = { ...x, tag, fix: true }; if (!tag) { delete n.tag; delete n.fix; } return n; }) });
   const photos = (t.photos || []).map(photoSrc).filter(Boolean);
   return html`<${React.Fragment}><${Sheet} title=${t.type === 'in' ? '収入' : t.type === 'inv' ? '投資へ' : '支出'} onClose=${onClose} full
     foot=${(close) => html`<div class="actions">
@@ -183,7 +196,8 @@ export function TxDetail({ id, onClose }) {
     </div>
     ${photos.length > 0 && html`<div class="photos">${photos.map((src, i) => html`<button key=${i} class="photo" onClick=${() => setView(src)} aria-label="写真を大きく見る"><img src=${src} alt="写真" /></button>`)}</div>`}
     ${rows.length > 0 && html`<div class="sec">${rows.map(([k, v]) => html`<div key=${k} class="kv"><span>${k}</span><div>${v}</div></div>`)}</div>`}
-    ${t.items?.length > 0 && html`<div class="sec"><h3>買ったもの</h3><${ItemLines} t=${t} /></div>`}
+    ${t.items?.length > 0 && html`<div class="sec"><h3>買ったもの</h3><${ItemLines} t=${t} onTag=${byItems(t) ? setItemTag : null} /></div>`}
+    ${subChips.length > 0 && !byItems(t) && html`<div class="sec"><h3>ジャンルを変える</h3><div class="row-chips wrap">${subChips.map((s) => html`<button key=${s} class=${'chip small' + (t.sub === s ? ' on' : '')} aria-pressed=${t.sub === s} onClick=${() => setSub(s)}>${s}</button>`)}</div></div>`}
     ${!rows.length && !photos.length && !t.items?.length && html`<p class="muted center">「直す」から、お店・写真・メモを足せます。</p>`}
   </${Sheet}>${view && html`<${Viewer} src=${view} onClose=${() => setView(null)} />`}</${React.Fragment}>`;
 }

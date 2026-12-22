@@ -4,7 +4,7 @@ import htm from 'htm';
 const html = htm.bind(React.createElement);
 
 // ---- 円グラフ(ドーナツ)。中央に合計、押したところの内訳
-export function Donut({ data, size = 200, thick = 26, center, sub, onPick, picked, labels }) {
+export function Donut({ data, size = 200, thick = 26, center, sub, onPick, picked, labels, note }) {
   const total = data.reduce((s, d) => s + d.value, 0) || 1;
   const r = (size - thick) / 2;
   const c = size / 2;
@@ -33,12 +33,12 @@ export function Donut({ data, size = 200, thick = 26, center, sub, onPick, picke
           style=${{ opacity: dim ? 0.28 : 1, transition: 'opacity .2s, stroke-width .2s', cursor: 'pointer' }}
           onClick=${() => onPick && onPick(pick?.key === d.key ? null : d.key)}><title>${d.label}</title></circle>`;
       })}
-      ${names.map((n) => html`<text key=${'t' + n.key} x=${n.x} y=${n.y + 4} class="donut-label">${n.label}</text>`)}
+      ${names.map((n) => html`<text key=${'t' + n.key} x=${n.x} y=${n.y + 4} class=${'donut-label' + (n.label.length > 4 ? ' long' : '')}>${n.label}</text>`)}
     </svg>
     <div class="donut-center">
       ${pick
         ? html`<div class="dc-sub">${pick.icon || ''} ${pick.label}</div><div class="dc-main num">${pick.fmt}</div><div class="dc-sub">${Math.round((pick.value / total) * 100)}%</div>`
-        : html`<div class="dc-sub">${sub}</div><div class="dc-main num">${center}</div>`}
+        : html`<div class="dc-sub">${sub}</div><div class="dc-main num">${center}</div>${note && html`<div class="dc-sub">${note}</div>`}`}
     </div>
   </div>`;
 }

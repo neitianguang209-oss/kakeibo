@@ -5,8 +5,9 @@ import { LineChart, Bars } from './charts.js';
 import { CatIcon } from './icons.js';
 import { TxRow } from './home.js';
 import { MonthPill, YearPill } from './records.js';
-import { yen, short, md, today, addDays, addMonths, periodKeyOf, periodOf, parseD, sum, groupBy, catInfo, tagSplit, normPay, storeOf, PAY } from './util.js';
+import { yen, short, md, today, addDays, addMonths, periodKeyOf, periodOf, parseD, sum, groupBy, catInfo, normPay, storeOf, PAY } from './util.js';
 import { txs, summary, getConf } from './calc.js';
+import { linesOf, partOf, hasGenre, tagPart, NONE } from './breakdown.js';
 import * as S from './store.js';
 
 const daysOf = (start, end) => { const o = []; for (let d = start; d <= end; d = addDays(d, 1)) o.push(d); return o; };
@@ -95,12 +96,16 @@ export function GenrePage() {
   const groups = useMemo(() => {
     const m = new Map();
     for (const t of out) {
-      const k = t.sub || '';
-      const g = m.get(k) || { k, amount: 0, n: 0, cats: new Map(), tags: new Map(), list: [] };
-      g.amount += t.amount; g.n++; g.list.push(t);
-      g.cats.set(t.cat, (g.cats.get(t.cat) || 0) + t.amount);
-      for (const [tg, a] of tagSplit(t)) g.tags.set(tg, (g.tags.get(tg) || 0) + a);
-      m.set(k, g);
+      // レシートの品目は、品目ごとのジャンルに分けて数える(レポートと同じ分け方)
+      for (const name of new Set(linesOf(t).map((l) => l.g))) {
+        const k = name === NONE ? '' : name;
+        const part = partOf(t, name);
+        const g = m.get(k) || { k, amount: 0, n: 0, cats: new Map(), tags: new Map(), list: [] };
+        g.amount += part; g.n++; g.list.push(t);
+        g.cats.set(t.cat, (g.cats.get(t.cat) || 0) + part);
+        for (const [tg, a] of tagPart(t, name)) g.tags.set(tg, (g.tags.get(tg) || 0) + a);
+        m.set(k, g);
+      }
     }
     return [...m.values()].sort((a, b) => !a.k - !b.k || b.amount - a.amount);
   }, [rows]);
@@ -109,7 +114,7 @@ export function GenrePage() {
   const trend = (k) => {
     const cur = periodKeyOf(today(), conf.startDay);
     const keys = Array.from({ length: 6 }, (_, i) => addMonths(cur, i - 5));
-    return { labels: keys.map((x) => +x.slice(5) + '月'), values: keys.map((x) => { const p = periodOf(x, conf.startDay); return sum(list.filter((t) => t.type === 'out' && t.sub === k && t.date >= p.start && t.date <= p.end), (t) => t.amount); }) };
+    return { labels: keys.map((x) => +x.slice(5) + '月'), values: keys.map((x) => { const p = periodOf(x, conf.startDay); return sum(list.filter((t) => t.type === 'out' && t.date >= p.start && t.date <= p.end && hasGenre(t, k)), (t) => partOf(t, k)); }) };
   };
   return html`<div class="page genrepage">
     <${PageHead} title="ジャンル別" />

@@ -21,6 +21,7 @@ import { Settings, Recs, RecSheet, BudgetSheet, CatsSheet, PurgeSheet, applyColo
 import { EntrySheet, ImportSheet, ReceiptSheet } from './input.js';
 import { vibrate } from './util.js';
 import { SortPage, GenreSheet } from './genre.js';
+import { GroupSheet } from './breakdown.js';
 import { GenrePage, HabitsPage } from './review.js';
 
 takeKeyFromUrl();
@@ -114,6 +115,7 @@ function App() {
     budget: () => html`<${BudgetSheet} onClose=${close} />`,
     cats: () => html`<${CatsSheet} onClose=${close} />`,
     genre: () => html`<${GenreSheet} initialCat=${sh.arg} onClose=${close} />`,
+    group: () => html`<${GroupSheet} key=${sh.arg?.cat} cat=${sh.arg?.cat} mode=${sh.arg?.mode} onClose=${close} />`,
     purge: () => html`<${PurgeSheet} onClose=${close} />`,
     note: () => html`<${NoteSheet} key=${sh.arg?.id || sh.arg?.date} note=${sh.arg} onClose=${close} />`,
     snap: () => html`<${SnapSheet} key=${sh.arg?.month} month=${sh.arg?.month} onClose=${close} />`,
