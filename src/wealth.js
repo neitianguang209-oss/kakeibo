@@ -1,7 +1,7 @@
 // 資産: 「推移 / 内訳 / 株・投信 / 配当」の4つ。家計簿の手元のお金から、投資と配当までを1か所で見る
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { html, useApp, Seg, Sheet, Empty, Field, NumInput, Bar, useDirty } from './ui.js';
-import { Carousel, Track, Fold, Chev, useOpen, AllToggle } from './parts.js';
+import { Carousel, Track, Fold, Chev, useOpen, AllToggle, Skel } from './parts.js';
 import { Num } from './motion.js';
 import { replace } from './nav.js';
 import { Icon } from './icons.js';
@@ -9,7 +9,7 @@ import { StackChart, LineChart, Orbit, Bars } from './charts.js';
 import { yen, pm, pct, tone, today, sum, short, uid, groupBy, md, ymd } from './util.js';
 import { txs, getConf, cashAt, positions, assetSeries, assetValueAt, assetsAt, unitOf } from './calc.js';
 import { Holdings } from './portfolio.js';
-import { loadDividends, getDividends, quoteState } from './quotes.js';
+import { loadDividends, getDividends, quoteState, waiting } from './quotes.js';
 import { viewBy, quotesForCalc, refreshQuotes, shortName, acctSplit, Watch, NisaCard, GoalCard } from './assets.js';
 import { TagEdit } from './detail.js';
 import { TxRow } from './home.js';
@@ -60,8 +60,8 @@ export function Wealth({ tab = 'trend', qv }) {
     <${Track} of=${head}><span>総資産 <b class="num">${yen(w.total)}</b></span>${w.inv > 0 && html`<span>投資 <b class="num">${yen(w.inv)}</b></span>`}</${Track}>
     <div class="utabs" role="tablist">${TABS.map((x) => html`<button key=${x.v} role="tab" aria-selected=${t === x.v} class=${t === x.v ? 'on' : ''} onClick=${() => t !== x.v && replace('assets/' + x.v, 'fade')}>${x.label}</button>`)}</div>
     ${!getKey() && html`<div class="note">株価・基準価額を取ってくるには、左上のメニュー → 設定で合言葉を入れてください。</div>`}
-    ${getKey() && quoteState.err && html`<div class="note warn" role="status">値段を取り直せませんでした。${at ? `${md(ymd(new Date(at)))} ${new Date(at).getHours()}:${String(new Date(at).getMinutes()).padStart(2, '0')} の値` : '前回の値'}を出しています。<button class="text-btn" onClick=${reload}>やり直す</button></div>`}
-    ${(t === 'trend' || t === 'split') && html`<div ref=${head} class="totalbox wtotal"><div class="label">総資産</div><div class="num hero-num"><${Num} v=${w.total} fmt=${yen} id="w:total" /></div>${t !== 'split' && html`<button class="text-btn far-t" onClick=${() => replace('assets/split', 'crane')}><${Icon} k="far" size="15" /> 引いて内訳の全体を見る</button>`}</div>`}
+    ${getKey() && w.open.length > 0 && html`<div class=${'q-state' + (quoteState.err ? ' err' : '')} role="status">${quoteState.err ? '値段を取り直せませんでした・' : '値段は '}${at ? `${md(ymd(new Date(at)))} ${new Date(at).getHours()}:${String(new Date(at).getMinutes()).padStart(2, '0')} の値` : '前回の値'}${quoteState.err && html`<button class="text-btn" onClick=${reload}>値段を取り直す</button>`}</div>`}
+    ${(t === 'trend' || t === 'split') && html`<div ref=${head} class="totalbox wtotal"><div class="label">総資産</div><div class="num hero-num"><${Num} v=${w.total} fmt=${yen} id="w:total" /></div>${t !== 'split' && html`<button class="text-btn far-t" onClick=${() => replace('assets/split', 'crane')}>内訳を開く ›</button>`}</div>`}
     ${t === 'trend' ? html`<${Trend} w=${w} qv=${qv} />` : t === 'split' ? html`<${Split} w=${w} />` : t === 'port' ? html`<${Port} w=${w} />` : html`<${Dividends} w=${w} qv=${qv} />`}
     <div class="bottom-space"></div>
   </div>`;
@@ -121,7 +121,7 @@ function KindTree({ w, assets }) {
     return { k, v: w.by[k], accts: [...groupBy(rows, (x) => x[0])].map(([a, l]) => ({ a, v: sum(l, (x) => x[1].v), l: l.map((x) => x[1]).sort((x, y) => y.v - x.v) })).sort((x, y) => y.v - x.v) };
   }).filter((x) => x.v > 0);
   const ids = tree.flatMap((t) => ['as:' + t.k, ...t.accts.map((a) => `as:${t.k}:${a.a}`)]);
-  return html`<div class="tools"><span class="muted-s">種類 › 口座 › 銘柄</span><${AllToggle} ids=${ids} /></div>
+  return html`<div class="tools end"><${AllToggle} ids=${ids} /></div>
     <div class="sec flush">${tree.map((t) => html`<${TreeRow} key=${t.k} id=${'as:' + t.k} color=${KIND[t.k].color} n=${KIND[t.k].label} v=${t.v} total=${w.total}>
       ${() => t.accts.map((a) => html`<${TreeRow} key=${a.a} id=${`as:${t.k}:${a.a}`} n=${a.a} v=${a.v} total=${w.total} deep>${() => a.l.map((x) => html`<button key=${x.k} class="row leaf" onClick=${x.f}><span class="rm"><span class="rt">${x.n}</span></span><b class="num">${yen(x.v)}</b><span class="chev">›</span></button>`)}</${TreeRow}>`)}</${TreeRow}>`)}</div>`;
 }
@@ -156,7 +156,7 @@ function Split({ w }) {
     <div class="sec flush">
       <button class="row" onClick=${() => app.open('cash')}><span class="rm"><span class="rt">手元のお金</span><small>記録に合わせて自動で増減</small></span><b class="num">${w.cash == null ? '未設定' : yen(w.cash)}</b><span class="chev">›</span></button>
       ${assets.map((a) => html`<button key=${a.id} class="row" onClick=${() => app.open('asset', a)}><span class="rm"><span class="rt">${a.name}</span><small>${[a.group === 'other' ? 'その他' : '預金', ...(a.tags || [])].join('・')}・${md((a.history || []).at(-1)?.[0] || today())}に更新</small></span><b class="num">${yen(assetValueAt(a, today()))}</b><span class="chev">›</span></button>`)}
-      <button class="row" onClick=${() => app.open('asset')}><span class="rm"><span class="rt" style=${{ color: 'var(--accent)' }}>＋ 口座・資産を足す</span></span></button>
+      <button class="row" onClick=${() => app.open('asset')}><span class="rm"><span class="rt" style=${{ color: 'var(--accent)' }}>＋ 口座・資産を追加</span></span></button>
     </div>
     <${GoalCard} total=${w.total} list=${w.list} conf=${w.conf} />
     <${NisaCard} q=${w.q} open=${w.open} />
@@ -238,7 +238,7 @@ function Dividends({ w, qv }) {
     </section>
     <h4 class="grp">銘柄ごと</h4>
     ${rows.length ? html`<div class="sec flush">${rows.map((r) => html`<button key=${r.p.symbol} class="row" onClick=${(e) => app.go('stock/' + encodeURIComponent(r.p.symbol), 'in', e.currentTarget)}>
-      <span class="rm"><span class="rt">${shortName(r.p.name)}</span><small>${r.annual > 0 ? `${r.p.kind === 'fund' ? '1万口' : '1株'}あたり年 ${r.p.currency === 'USD' ? '$' : ''}${(+r.dps.toFixed(2)).toLocaleString()}${r.p.currency === 'USD' ? '' : '円'}${r.manual ? '(自分で入力)' : ''}` : r.p.kind === 'fund' ? '分配金なし(入力もできます)' : r.known ? '直近1年の配当なし' : '調べています…'}</small></span>
+      <span class="rm"><span class="rt">${shortName(r.p.name)}</span><small>${r.annual > 0 ? `${r.p.kind === 'fund' ? '1万口' : '1株'}あたり年 ${r.p.currency === 'USD' ? '$' : ''}${(+r.dps.toFixed(2)).toLocaleString()}${r.p.currency === 'USD' ? '' : '円'}${r.manual ? '(自分で入力)' : ''}` : r.p.kind === 'fund' ? '分配金なし(入力もできます)' : r.known ? '直近1年の配当なし' : waiting('div', r.p.symbol) ? html`<${Skel} w="9em" h="1em" />` : '配当の情報なし'}</small></span>
       <span class="rv"><b class="num">${yen(r.annual)}</b>${r.annual > 0 && r.p.value > 0 && html`<em class="num">${((r.annual / r.p.value) * 100).toFixed(2)}%</em>`}</span><span class="chev">›</span></button>`)}</div>`
       : html`<${Empty} title="持っている株がまだありません" body="「株・投信」で登録すると、予想の配当がここに出ます。" />`}
     <h4 class="grp">受け取った配当${got.length ? `(合計 ${yen(sum(got, (t) => t.amount))})` : ''}</h4>
@@ -262,7 +262,7 @@ export function HoldingCard({ p }) {
     <div class="card-h"><h3>配当</h3><button class="text-btn" onClick=${() => app.edit(null, { type: 'in', cat: 'その他収入', sub: '配当・分配金', symbol: p.symbol, memo: shortName(p.name) })}>受け取りを記録 ›</button></div>
     <div class="pl-grid"><div><span>1年の予想(税引前)</span><b class="num">${yen(d.annual)}</b></div><div><span>利回り</span><b class="num">${d.annual && p.value ? ((d.annual / p.value) * 100).toFixed(2) + '%' : '—'}</b></div></div>
     <${Field} label=${`${unit}あたりの年間配当(${p.currency === 'USD' ? 'ドル' : '円'})`} hint=${d.auto ? `空にすると、直近1年の実績 ${+d.auto.toFixed(2)} を使います` : '自動で取れないときは、ここに入れると予想に使います'}>
-      <div class="inline" style=${{ margin: 0 }}><${NumInput} value=${dps} onChange=${setDps} placeholder=${d.auto ? String(+d.auto.toFixed(2)) : ''} /><button class="btn small" onClick=${async () => { await saveMeta(p.symbol, { dps: dps === '' ? null : +dps }); app.toast('配当を保存しました'); }}>保存</button></div></${Field}>
+      <div class="inline" style=${{ margin: 0 }}><${NumInput} value=${dps} onChange=${setDps} placeholder=${d.auto ? String(+d.auto.toFixed(2)) : ''} /><button class="btn small" onClick=${async () => { await saveMeta(p.symbol, { dps: dps === '' ? null : +dps }); app.toast('配当を保存しました'); }}>配当を保存</button></div></${Field}>
     <${Field} label="タグ(自分の分け方)"><div></div></${Field}>
     <${TagEdit} tags=${meta.tags || []} known=${assetTags()} onChange=${(tags) => saveMeta(p.symbol, { tags })} />
   </section>`;
@@ -285,14 +285,14 @@ export function AssetSheet({ asset, onClose }) {
   };
   const dirty = useDirty([name, group, amount, tags]);
   const del = async (close) => {
-    if (!(await app.ask({ title: `「${asset.name}」を消しますか?`, body: '総資産からも外れます。', ok: '消す', danger: true }))) return;
+    if (!(await app.ask({ title: `「${asset.name}」を消しますか?`, body: '総資産からも外れます。', ok: 'この資産を消す', danger: true }))) return;
     await S.remove(asset.id);
     close();
     app.toast('消しました', () => S.restore(asset.id));
   };
-  return html`<${Sheet} title=${editing ? '残高を直す' : '口座・資産を足す'} onClose=${onClose} full dirty=${dirty}
-    foot=${(close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
-    <div class="note">「手元のお金」にふくめていない口座だけを足してください(同じお金を2回数えないように)。ここの残高は、直したときと「口座間の移動」を記録したときに変わります。</div>
+  return html`<${Sheet} title=${editing ? '残高を直す' : '口座・資産を追加'} onClose=${onClose} full dirty=${dirty}
+    foot=${(close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>資産を消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>${editing ? '残高を保存する' : '口座・資産を追加する'}</button>`}>
+    <div class="note">「手元のお金」にふくめていない口座だけを追加してください(同じお金を2回数えないように)。ここの残高は、直したときと「口座間の移動」を記録したときに変わります。</div>
     <div class="form">
       <${Seg} value=${group} onChange=${setGroup} options=${[{ v: 'cash', label: '現金・預金' }, { v: 'other', label: 'その他' }]} />
       <${Field} label="名前"><input value=${name} onChange=${(e) => setName(e.target.value)} placeholder=${group === 'cash' ? '例: ゆうちょ貯金' : '例: ポイント'} maxLength="30" /></${Field}>

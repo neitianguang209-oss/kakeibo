@@ -1,11 +1,11 @@
 // 資産の中身: 「積立・投信」と「個別株」を分けて並べ、まとめの推移グラフと、個別株の分散(銘柄・業種・口座)を見せる
 import React, { useState, useEffect, useMemo } from 'react';
 import { html, useApp, Seg, Empty, PageHead } from './ui.js';
-import { Acc } from './parts.js';
+import { Acc, Skel } from './parts.js';
 import { LineChart, Donut } from './charts.js';
 import { yen, pm, pct, tone, sum, short, groupBy, md } from './util.js';
 import { positions, holdingSeries, upcoming, planNow } from './calc.js';
-import { getProfiles, loadProfiles } from './quotes.js';
+import { getProfiles, loadProfiles, waiting } from './quotes.js';
 import { PosRow, PlanRow, shortName, acctSplit, quotesForCalc, refreshQuotes, quotesLong, loadLong } from './assets.js';
 import { NoteBar, notesOf, noteMarks } from './notes.js';
 import * as S from './store.js';
@@ -13,7 +13,7 @@ import * as S from './store.js';
 const COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#6250d6', '#eda100', '#e87ba4', '#09a5cc', '#a9673c', '#7a9a1e', '#a39d93'];
 const KIND = {
   fund: { title: '積立・投信', add: 'plan', addLabel: '＋ 積立を登録' },
-  stock: { title: '個別株', add: 'lot', addLabel: '＋ 買った' },
+  stock: { title: '個別株', add: 'lot', addLabel: '＋ 買付を記録' },
 };
 
 const totals = (list) => {
@@ -30,7 +30,7 @@ function Row({ p, q }) {
 function Closed({ list }) {
   const app = useApp();
   if (!list.length) return null;
-  return html`<${Acc} id=${'pf:closed:' + list[0].kind} head=${`売り切った銘柄 ${list.length}件`} note=${`確定した損益 ${pm(sum(list, (p) => p.realized))}円`}>${list.map((p) => html`<button key=${p.symbol} class="row" onClick=${() => app.go('stock/' + encodeURIComponent(p.symbol))}><span class="rm">${shortName(p.name)}</span><b class=${'num ' + tone(p.realized)}>${pm(p.realized)}円</b></button>`)}</${Acc}>`;
+  return html`<${Acc} id=${'pf:closed:' + list[0].kind} head=${`売り切った銘柄 ${list.length}件`} note=${`確定した損益 ${pm(sum(list, (p) => p.realized))}円`}>${list.map((p) => html`<button key=${p.symbol} class="row" onClick=${() => app.go('stock/' + encodeURIComponent(p.symbol))}><span class="rm">${shortName(p.name)}</span><b class=${'num ' + tone(p.realized)}>${pm(p.realized)}円</b><span class="chev">›</span></button>`)}</${Acc}>`;
 }
 
 // ---- 資産タブに並べる2枚
@@ -51,8 +51,8 @@ export function Holdings({ pos, q }) {
         ${open.length > 0 && html`<span class="hold-val"><b class="num">${yen(T.value)}</b><span class=${'num ' + tone(T.pl)}>${pm(T.pl)}円 (${pct(T.rate)})</span></span>`}
       </button>
       ${plans.length > 0 && html`<div class="plan-facts"><div><span>毎月の積立</span><b class="num">${yen(sum(plans, (p) => planNow(p).amount))}</b></div><div><span>投資した元本</span><b class="num">${yen(T.cost)}</b></div><div><span>次の積立日</span><b class="num">${next ? md(next.date) : '—'}</b></div></div>`}
-      ${k === 'stock' && open.length > 0 ? html`<${Acc} id="pf:stocks" head="銘柄を見る" note=${`${open.length}銘柄`}>${rows}</${Acc}>` : rows}
-      ${!open.length && html`<p class="muted">${k === 'fund' ? 'オルカンなどの積立を登録すると、毎月の積立日に自動で口数を足して、投資した額と今の評価額を出します。' : '買った銘柄・日・株数・値段を入れると、今いくらになっているかと分散がわかります。'}</p>`}
+      ${k === 'stock' && open.length > 0 ? html`<${Acc} id="pf:stocks" head="銘柄の一覧" note=${`${open.length}銘柄`}>${rows}</${Acc}>` : rows}
+      ${!open.length && html`<p class="muted">まだ登録がありません</p>`}
       <${Closed} list=${mine.filter((p) => p.closed)} />
       <div class="hold-foot"><button class="text-btn" onClick=${() => app.open(K.add)}>${K.addLabel}</button></div>
     </section>`;
@@ -67,8 +67,8 @@ function Diversity({ open }) {
   useEffect(() => { loadProfiles(open.map((p) => p.symbol)); }, [open.map((p) => p.symbol).join()]);
   const priced = open.filter((p) => p.value > 0);
   const total = sum(priced, (p) => p.value);
-  if (!total) return html`<section class="card"><h3>分散の内訳</h3><p class="muted">値段を読みこむと、ここに内訳が出ます。</p></section>`;
-  const sectorOf = (p) => prof[p.symbol]?.industry || '業種を調べ中';
+  if (!total) return html`<section class="card"><h3>分散の内訳</h3>${open.some((p) => waiting('q', p.symbol)) ? html`<div class="donut-wrap port" role="status" aria-label="読み込み中"><i class="sk-ring"></i></div>${open.map((p) => html`<div key=${p.symbol} class="bd-row"><span><${Skel} w="8em" h="1em" /></span><b><${Skel} w="5em" h="1em" /></b><em></em></div>`)}` : html`<p class="muted">値段を取れませんでした</p>`}</section>`;
+  const sectorOf = (p) => prof[p.symbol]?.industry || (waiting('prof', p.symbol) ? '業種を取得中' : '業種の情報なし');
   const group = (pairs) => [...groupBy(pairs, (x) => x[0])].map(([label, l]) => ({ label, value: sum(l, (x) => x[1]) }));
   const parts = (by === 'name' ? priced.map((p) => ({ label: shortName(p.name), value: p.value }))
     : by === 'sector' ? group(priced.map((p) => [sectorOf(p), p.value]))
@@ -87,7 +87,7 @@ function Diversity({ open }) {
     ${by === 'sector' && picked && html`<p class="muted small">${picked}: ${priced.filter((p) => sectorOf(p) === picked).map((p) => shortName(p.name)).join('・')}</p>`}
     <ul class="div-facts">
       <li>${priced.length}銘柄・${sectors.length}業種に分かれています</li>
-      <li>いちばん大きい銘柄は ${shortName(names[0].name)} で、全体の ${ratio(names[0].value)}</li>
+      <li>金額が最も大きい銘柄は ${shortName(names[0].name)} で、全体の ${ratio(names[0].value)}</li>
       ${names.length > 3 && html`<li>上位3銘柄で、全体の ${ratio(sum(names.slice(0, 3), (p) => p.value))}</li>`}
       ${names.length > 1 && html`<li>${shortName(names[0].name)} が10%下がると、個別株全体では 約${yen(names[0].value * 0.1)}(${((names[0].value * 10) / total).toFixed(1)}%)の減り</li>`}
     </ul>

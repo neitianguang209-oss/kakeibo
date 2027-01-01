@@ -37,7 +37,7 @@ export function useFocusIn(ref) {
     if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
     const k = (e) => {
       if (e.key !== 'Tab' || !el) return;
-      const l = [...el.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent);
+      const l = [...el.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent && !x.closest('[inert]'));
       if (!l.length) return;
       if (e.shiftKey && (document.activeElement === l[0] || document.activeElement === el)) { e.preventDefault(); l[l.length - 1].focus(); }
       else if (!e.shiftKey && document.activeElement === l[l.length - 1]) { e.preventDefault(); l[0].focus(); }
@@ -46,9 +46,15 @@ export function useFocusIn(ref) {
     return () => { el?.removeEventListener('keydown', k); if (before?.isConnected) before.focus?.({ preventScroll: true }); };
   }, []);
 }
-export function Sheet({ title, onClose, children, full, foot, right, dirty, crumbs, onDiscard }) {
+// 窓の上に窓を重ねない: 開いている窓があれば、確認はその窓のいちばん下で聞く
+const askers = [];
+export const askInSheet = (q) => (askers.length ? askers[askers.length - 1](q) : null);
+// 中身を切りかえるとき(写真を大きく見る・レシートを読む)は view = { title, back, body | pane, dirty }。× の場所が「もどる」になる
+// pane は、本文と下のボタンを自分で持つ中身
+export function Sheet({ title, onClose, children, full, foot, right, dirty, crumbs, onDiscard, view, pane }) {
   const [closing, setClosing] = useState(false);
-  const [ask, setAsk] = useState(false);
+  const [q, setQ] = useState(null);
+  const from = useRef(null);
   const box = useRef(null);
   const gone = useRef(false);
   const close = () => {
@@ -57,34 +63,48 @@ export function Sheet({ title, onClose, children, full, foot, right, dirty, crum
     setClosing(true);
     setTimeout(onClose, 180);
   };
+  const ask = (x) => new Promise((resolve) => { from.current = document.activeElement; setQ({ ...x, resolve }); });
+  const answer = (v) => {
+    q.resolve(v);
+    setQ(null);
+    setTimeout(() => { if (from.current?.isConnected) from.current.focus?.({ preventScroll: true }); }, 0);
+  };
+  const lose = (what, ok, then) => ask({ title: '書きかけがあります', body: `${what}と、いま入れた内容は消えます。`, no: '続ける', ok, soft: true }).then((v) => v && then());
   const tryClose = () => {
-    if (ask) return setAsk(false);
-    if (dirty) return setAsk(true);
+    if (q) return answer(false);
+    if (view) return view.dirty ? lose('もどる', '捨ててもどる', view.back) : view.back();
+    if (dirty) return lose('閉じる', '捨てて閉じる', () => { onDiscard?.(); close(); });
     return close();
   };
+  useEffect(() => {
+    askers.push(ask);
+    return () => { askers.splice(askers.indexOf(ask), 1); };
+  }, []);
   useLayer(tryClose);
   useFocusIn(box);
   return html`<div class=${'sheet-wrap' + (closing ? ' closing' : '')} onClick=${(e) => e.target === e.currentTarget && tryClose()}>
-    <div class=${'sheet' + (full ? ' full' : '')} role="dialog" aria-modal="true" aria-label=${title} ref=${box} tabIndex="-1">
+    <div class=${'sheet' + (full ? ' full' : '') + (q ? ' asking' : '')} role="dialog" aria-modal="true" aria-label=${view?.title || title} ref=${box} tabIndex="-1">
       <div class="sheet-head">
-        <div class="sheet-title"><button class="icon-btn" onClick=${tryClose} aria-label="閉じる"><${Icon} k="close" size="20" /></button><h2>${title}</h2><div class="sheet-right">${right}</div></div>
-        ${crumbs && html`<div class="mini-crumbs">${crumbs.filter(Boolean).join(' › ')}</div>`}
+        <div class="sheet-title"><button class="icon-btn" onClick=${tryClose} aria-label=${view ? 'もどる' : '閉じる'}><${Icon} k=${view ? 'back' : 'close'} size="20" /></button><h2>${view?.title || title}</h2><div class="sheet-right">${!view && !q && right}</div></div>
+        ${crumbs && !view && html`<div class="mini-crumbs">${crumbs.filter(Boolean).join(' › ')}</div>`}
       </div>
-      <div class="sheet-body">${typeof children === 'function' ? children(close) : children}</div>
-      ${foot && html`<div class="sheet-foot">${typeof foot === 'function' ? foot(close) : foot}</div>`}
-      ${ask && html`<div class="ask-in" onClick=${(e) => e.target === e.currentTarget && setAsk(false)}><div class="ask" role="alertdialog" aria-label="書きかけがあります"><b>書きかけがあります</b><p>閉じると、いま入れた内容は消えます。</p>
-        <div class="ask-b"><button class="btn primary" autoFocus onClick=${() => setAsk(false)}>続ける</button><button class="btn danger" onClick=${() => { onDiscard?.(); close(); }}>捨てて閉じる</button></div></div></div>`}
+      <div class="sheet-main" hidden=${!!view} ref=${(el) => { if (el) el.inert = !!q; }}>${pane ? pane(close) : html`<${React.Fragment}>
+        <div class="sheet-body">${typeof children === 'function' ? children(close) : children}</div>
+        ${foot && html`<div class="sheet-foot">${typeof foot === 'function' ? foot(close) : foot}</div>`}</${React.Fragment}>`}</div>
+      ${view && html`<div class="sheet-main" ref=${(el) => { if (el) el.inert = !!q; }}>${view.pane ? view.pane(close) : html`<div class="sheet-body">${view.body}</div>`}</div>`}
+      ${q && html`<div class="ask-bar" role="alertdialog" aria-label=${q.title}><b>${q.title}</b>${q.body && html`<p>${q.body}</p>`}
+        <div class="ask-b"><button class=${'btn' + (q.soft ? ' primary' : '')} autoFocus onClick=${() => answer(false)}>${q.no || 'やめる'}</button><button class=${'btn ' + (q.soft ? 'danger' : q.danger ? 'danger-fill' : 'primary')} onClick=${() => answer(true)}>${q.ok}</button></div></div>`}
     </div>
   </div>`;
 }
-// 消す前などの確認。app.ask({ title, body, ok, danger }) → true / false
+// 消す前などの確認。app.ask({ title, body, ok, danger }) → true / false。窓が開いていないときだけ、この形で出す(ok は「◯◯を消す」のように起きることを書く)
 export function Ask({ q, onAnswer }) {
   const box = useRef(null);
   useLayer(() => onAnswer(false));
   useFocusIn(box);
   return html`<div class="sheet-wrap mid" onClick=${(e) => e.target === e.currentTarget && onAnswer(false)}><div class="ask" role="alertdialog" aria-modal="true" aria-label=${q.title} ref=${box} tabIndex="-1">
     <b>${q.title}</b>${q.body && html`<p>${q.body}</p>`}
-    <div class="ask-b"><button class="btn" onClick=${() => onAnswer(false)}>やめる</button><button class=${'btn ' + (q.danger ? 'danger-fill' : 'primary')} onClick=${() => onAnswer(true)}>${q.ok || 'はい'}</button></div>
+    <div class="ask-b"><button class="btn" onClick=${() => onAnswer(false)}>やめる</button><button class=${'btn ' + (q.danger ? 'danger-fill' : 'primary')} onClick=${() => onAnswer(true)}>${q.ok}</button></div>
   </div></div>`;
 }
 
@@ -185,6 +205,9 @@ export function Keypad({ expr, setExpr, onDone, doneLabel = 'OK', accent }) {
 export function Toasts({ list }) {
   return html`<div class="toasts">${list.map((t) => html`<div key=${t.id} class="toast">${t.msg}${t.undo && html`<button onClick=${t.undo}>元に戻す</button>`}</div>`)}</div>`;
 }
+
+// 確定ボタンのすぐ上の、合計の行(入力欄 → 合計 → ボタン の順)
+export const SumRow = ({ label, value, cls = '' }) => html`<div class="sum-row"><span>${label}</span><b class=${'num ' + cls}>${value}</b></div>`;
 
 export function Empty({ title, body, children }) {
   return html`<div class="empty"><b>${title}</b>${body && html`<p>${body}</p>`}${children}</div>`;

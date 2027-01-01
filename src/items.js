@@ -1,6 +1,6 @@
 // 品目の内訳(何を買ったか): 1件の支出に items = [{ n: 品名, a: 金額, q: 個数, tag: 品目タグ }] を持たせて、開いて確認・タグや言葉でさがす
 import React, { useState, useMemo } from 'react';
-import { html, useApp, Sheet, Seg, Empty, PageHead, useDirty } from './ui.js';
+import { html, useApp, Seg, Empty, PageHead } from './ui.js';
 import { Pick, FilterBar, SORTS, sortTx, usePersist } from './parts.js';
 import { yen, sum, fold, today, addDays, md, groupBy } from './util.js';
 import { txs, getConf } from './calc.js';
@@ -97,18 +97,8 @@ export function ItemRows({ items, onChange, cat }) {
       <select class="it-tag" value=${x.tag || ''} onChange=${(e) => upd(i, { tag: e.target.value, fix: true })} aria-label="タグ"><option value="">タグ</option>${ITEM_TAGS.map((g) => html`<option key=${g.id} value=${g.id}>${g.icon} ${g.id}</option>`)}</select>
       <button class="icon-btn" aria-label="この行を消す" onClick=${() => onChange(items.filter((_, j) => j !== i))}>✕</button>
     </div>`)}
-    <button class="text-btn" onClick=${() => onChange([...items, { n: '', a: '', tag: '' }])}>＋ 品目を足す</button>
+    <button class="text-btn" onClick=${() => onChange([...items, { n: '', a: '', tag: '' }])}>＋ 品目を追加</button>
   </div>`;
-}
-
-export function ItemsSheet({ items, cat, amount, onDone, onClose }) {
-  const [list, setList] = useState(items?.length ? items : [{ n: '', a: '', tag: '' }]);
-  const total = itemsSum(list);
-  return html`<${Sheet} title="内訳(買ったもの)" onClose=${onClose} full dirty=${useDirty(list)}
-    foot=${(close) => html`<button class="btn primary wide" onClick=${() => { onDone(cleanItems(list, cat)); close(); }}>この内訳にする${total ? `(合計 ${yen(total)})` : ''}</button>`}>
-    <p class="muted small">品名と金額を1行ずつ。タグは品名から自動でつきます。${amount ? `支出の金額は ${yen(amount)} です。` : '金額を入れていなければ、内訳の合計が支出の金額になります。'}</p>
-    <${ItemRows} items=${list} onChange=${setList} cat=${cat} />
-  </${Sheet}>`;
 }
 
 // ---- 品目をさがす画面
@@ -164,12 +154,12 @@ export function ItemsPage({ initialTag }) {
       <div class="it-sum"><span>${hit.length}点</span><b class="num">${yen(sum(hit, (x) => x.a))}</b></div>
       <section class="card">
         ${view === 'new' ? hit.slice(0, limit).map((x) => html`<button key=${x.key} class="it-line tap" onClick=${() => app.open('detail', x.t.id)}>
-            <span class="it-i">${tagIcon(x.tag)}</span><span class="it-n">${x.n}${x.q ? ` ×${x.q}` : ''}<small>${+x.date.slice(2, 4)}/${md(x.date)}・${x.cat}${x.store ? '・' + x.store : ''}</small></span><b class="num">${yen(x.a)}</b></button>`)
+            <span class="it-i">${tagIcon(x.tag)}</span><span class="it-n">${x.n}${x.q ? ` ×${x.q}` : ''}<small>${+x.date.slice(2, 4)}/${md(x.date)}・${x.cat}${x.store ? '・' + x.store : ''}</small></span><b class="num">${yen(x.a)}</b><span class="chev">›</span></button>`)
         : names.slice(0, limit).map((x) => html`<div key=${x.k} class="it-line">
             <span class="it-i">${tagIcon(x.tag)}</span><span class="it-n">${x.n}<small>${x.times}個・前回 ${yen(x.last)}(${md(x.date)})${x.low < x.last ? `・いちばん安いとき ${yen(x.low)}` : ''}</small></span><b class="num">${yen(x.a)}</b></div>`)}
-        ${(view === 'new' ? hit.length : names.length) > limit && html`<button class="text-btn" onClick=${() => setLimit(limit + 200)}>もっと見る</button>`}
+        ${(view === 'new' ? hit.length : names.length) > limit && html`<button class="text-btn" onClick=${() => setLimit(limit + 200)}>続きを表示</button>`}
       </section>`
-    : html`<${Empty} title=${everything.length ? '見つかりませんでした' : '内訳のある記録はまだありません'} body=${everything.length ? '期間やタグを変えてみてください。' : '「入力」右上のカメラでレシートを読むか、「詳しく」から内訳を足すと、ここに買ったものが並びます。'}>${everything.length ? html`<button class="btn" onClick=${clear}>すべて表示</button>` : html`<button class="btn primary" onClick=${() => app.go('input')}>入力をひらく</button>`}</${Empty}>`}
+    : html`<${Empty} title=${everything.length ? '見つかりませんでした' : '内訳のある記録はまだありません'} body=${everything.length ? '期間やタグを変えると見つかることがあります。' : '入力画面でレシートを読むか、内訳を足した記録が、ここに並びます。'}>${everything.length ? html`<button class="btn" onClick=${clear}>すべて表示</button>` : html`<button class="btn primary" onClick=${() => app.go('input')}>入力画面を開く</button>`}</${Empty}>`}
     <div class="bottom-space"></div>
   </div>`;
 }

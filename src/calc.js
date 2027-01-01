@@ -384,7 +384,7 @@ export function holdingSeries(syms, quotes, fx, days = 365) {
   });
 }
 
-// ---- 見直しのヒント(ルールで。数字の根拠つき)
+// ---- 支出の見直し(ルールで。数字と事実だけを書く)
 export function insights(list, conf) {
   const t = today();
   const curKey = periodKeyOf(t, conf.startDay);
@@ -401,7 +401,7 @@ export function insights(list, conf) {
     const varOut = cur.out;
     const proj = cur.fixed + (cur.variable / ratio);
     if (proj > conf.budget * 1.03 && ratio > 0.15) {
-      out.push({ k: 'pace', icon: '🏃', level: 'warn', title: `このペースだと月末に予算を ${yen(proj - conf.budget)} こえそう`, body: `いま ${yen(varOut)} 使っていて、月の ${Math.round(ratio * 100)}% が過ぎたところ。残り ${Math.ceil(total - elapsed)} 日は 1日 ${yen(Math.max(0, (conf.budget - varOut) / Math.max(1, total - elapsed)))} までにすると予算内です。` });
+      out.push({ k: 'pace', level: 'warn', title: `月末の支出の見込みは、予算より ${yen(proj - conf.budget)} 多い`, body: `今日までの支出は ${yen(varOut)}、過ぎた日数は月の ${Math.round(ratio * 100)}% です。残り ${Math.ceil(total - elapsed)} 日は 1日 ${yen(Math.max(0, (conf.budget - varOut) / Math.max(1, total - elapsed)))} までにすると予算内です。` });
     }
   }
   // 2) いつもより増えたカテゴリ
@@ -411,7 +411,7 @@ export function insights(list, conf) {
       // 月1回の請求(光熱費・通信など)は、日割りで伸ばさない
       const projected = ratio < 0.9 && catInfo(c.cat, conf).g !== 'fixed' ? c.amount / ratio : c.amount;
       if (ratio >= 0.3 && avg >= 1000 && projected > avg * 1.3 && projected - avg >= 3000 && c.amount >= avg * 0.6) {
-        out.push({ k: 'up:' + c.cat, icon: catInfo(c.cat, conf).icon, level: 'warn', save: Math.round((projected - avg) / 100) * 100, title: `${c.cat}がいつもより多め`, body: `今月 ${yen(c.amount)}${ratio < 0.9 ? `(このままだと月 ${yen(projected)})` : ''}。ここ3か月の平均は ${yen(avg)} です。平均まで戻すと ${yen(projected - avg)} 浮きます。` });
+        out.push({ k: 'up:' + c.cat, level: 'warn', title: `${c.cat}が、ここ3か月の平均より多い`, body: `今月 ${yen(c.amount)}${ratio < 0.9 ? `(月末の見込み ${yen(projected)})` : ''}・平均 ${yen(avg)}・差 ${yen(projected - avg)}` });
       }
     }
   }
@@ -420,7 +420,7 @@ export function insights(list, conf) {
   for (const [cat, l] of groupBy(last30.filter((x) => x.amount <= 1000), (x) => x.cat)) {
     if (l.length >= 6) {
       const s = sum(l, (x) => x.amount);
-      out.push({ k: 'small:' + cat, icon: catInfo(cat, conf).icon, level: 'tip', save: Math.round(s / 2 / 100) * 100, title: `${cat} 30日で ${l.length}回・${yen(s)}`, body: `1回は小さくても、月 ${yen(s)} は年に直すと ${yen(s * 12)}。回数を半分にすると年 ${yen(s * 6)} 浮きます。` });
+      out.push({ k: 'small:' + cat, level: 'tip', title: `${cat}の1,000円以下の支出: 30日で ${l.length}回・${yen(s)}`, body: `1年に直すと ${yen(s * 12)}・回数が半分なら年 ${yen(s * 6)}` });
     }
   }
   // 4) 固定費・サブスク(年額で見る)
@@ -428,18 +428,18 @@ export function insights(list, conf) {
   const subs = recs.filter((r) => ['サブスク', '趣味', '習い事'].includes(r.cat));
   if (subs.length) {
     const m = sum(subs, monthlyOf);
-    out.push({ k: 'subs', icon: '📱', level: 'tip', title: `サブスク・趣味の固定費は月 ${yen(m)}(年 ${yen(m * 12)})`, body: subs.map((r) => `${r.name} 年${short(monthlyOf(r) * 12)}円`).join('・') + '。最近使っていないものがないか、ひと月に一度だけ見直すのがおすすめ。', go: 'recs' });
+    out.push({ k: 'subs', level: 'tip', title: `サブスク・趣味の固定費は月 ${yen(m)}(年 ${yen(m * 12)})`, body: subs.map((r) => `${r.name} 年${short(monthlyOf(r) * 12)}円`).join('・'), go: 'recs' });
   }
   // 5) 記録し忘れ(金額が毎回ちがう固定費・いつも記録しているのに今月まだのもの)
   for (const p of cur.pending) {
-    out.push({ k: 'pend:' + p.id, icon: '📝', level: 'todo', title: `${p.memo || p.cat} の金額が未確定`, body: `${+p.date.slice(5, 7)}/${+p.date.slice(8)} に仮の金額 ${yen(p.amount)} で入れてあります。明細を見て直してください。`, tx: p.id });
+    out.push({ k: 'pend:' + p.id, level: 'todo', title: `${p.memo || p.cat} の金額が未確定`, body: `${+p.date.slice(5, 7)}/${+p.date.slice(8)} に仮の金額 ${yen(p.amount)} で入れてあります。明細を見て直してください。`, tx: p.id });
   }
   if (ratio > 0.6 && hasHistory) {
     const usual = new Map();
     for (const p of prevs) for (const c of p.byCat) usual.set(c.cat, (usual.get(c.cat) || 0) + 1);
     for (const cat of ['光熱費', '通信', '住まい']) {
       if ((usual.get(cat) || 0) >= 2 && !cur.byCat.some((c) => c.cat === cat) && !recs.some((r) => r.cat === cat)) {
-        out.push({ k: 'miss:' + cat, icon: catInfo(cat, conf).icon, level: 'todo', title: `${cat}、今月まだ記録がありません`, body: `ここ3か月は毎月ついていました。「固定費・サブスク」に登録すると、次から自動で入ります(金額が毎回ちがうものは「金額は毎回ちがう」にすると、仮の金額で入って確認を促します)。`, go: 'recs' });
+        out.push({ k: 'miss:' + cat, level: 'todo', title: `${cat}の今月の記録がありません`, body: `ここ3か月は毎月ありました。「固定費・サブスク」に登録すると、次から自動で入ります(金額が毎回ちがうものは、仮の金額で入り「未確定」が付きます)。`, go: 'recs' });
       }
     }
   }
@@ -448,7 +448,7 @@ export function insights(list, conf) {
   if (lastFull.in > 0) {
     const kept = lastFull.in - lastFull.out;
     const r = kept / lastFull.in;
-    out.push({ k: 'rate', icon: r >= 0.2 ? '🌱' : '🪴', level: 'info', title: `先月は収入の ${Math.round(r * 100)}% を残せました`, body: `収入 ${yen(lastFull.in)} − 支出 ${yen(lastFull.out)} = ${yen(kept)}。そのうち ${yen(lastFull.inv)} を投資へ。目安は手取りの2割残すこと。` });
+    out.push({ k: 'rate', level: 'info', title: `先月の残った割合は、収入の ${Math.round(r * 100)}%`, body: `収入 ${yen(lastFull.in)} − 支出 ${yen(lastFull.out)} = ${yen(kept)}・投資へ ${yen(lastFull.inv)}` });
   }
   return out;
 }

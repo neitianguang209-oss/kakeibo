@@ -1,19 +1,19 @@
 // 入力: 1件の記録(電卓つき)・レシートをAIで読む・ほかのアプリの記録を貼り付けて取り込む
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { html, Sheet, Seg, Keypad, evalExpr, useApp, Bar, useDirty, useDraft } from './ui.js';
-import { Radios, Skel } from './parts.js';
+import { html, Sheet, Seg, Keypad, evalExpr, useApp, Bar, useDirty, useDraft, SumRow } from './ui.js';
+import { Radios, Skel, Fold, Chev } from './parts.js';
 import { Meter } from './charts.js';
 import { markFlash } from './motion.js';
 import * as S from './store.js';
 import { fn, getKey, lsGet, lsSet } from './api.js';
 import { catList, catInfo, guessCat, INV_CATS, today, addDays, yen, uid, mdw, fold, vibrate, periodKeyOf, PAY, subsOf, tagsOf, tagKey, IN_IDS } from './util.js';
-import { Totals } from './records.js';
+import { Totals, totalTitle } from './records.js';
 import { txs, memoHistory, getConf, sumOf, insights } from './calc.js';
 import { guessSub, subHistory } from './genre.js';
 import { TxRow } from './home.js';
-import { ItemsSheet, ItemRows, cleanItems, itemsSum } from './items.js';
+import { ItemRows, cleanItems, itemsSum } from './items.js';
 import { Icon, CatIcon } from './icons.js';
-import { MoreSheet, PickSheet, favs, favLabel, savePhotos, shrink, PHOTO_MAX } from './detail.js';
+import { MoreFields, PrevRecords, favs, favLabel, savePhotos, shrink, PHOTO_MAX } from './detail.js';
 
 // よく入れる記録(ここ90日で3回以上、同じ カテゴリ・ジャンル・内容・金額)。今の時間帯に入れたことが多いものを前に
 const sameOf = (t) => [t.type, t.cat, t.sub || '', t.memo || '', t.amount].join('|');
@@ -86,10 +86,10 @@ function ChipPicker({ label, list, value, multi, onChange, onStore, placeholder,
       ${shown.map((x) => (mode === 'edit'
         ? html`<button key=${x} class="chip small del" aria-label=${`${x}を候補から外す`} onClick=${() => drop(x)}>${x} ✕</button>`
         : html`<button key=${x} class=${'chip small' + (has(x) ? ' on' : '')} aria-pressed=${has(x)} onClick=${() => pick(x)}>${x}</button>`))}
-      ${mode !== 'edit' && html`<button class="chip small ghost" onClick=${() => setMode(mode === 'add' ? null : 'add')}>＋ 足す</button>`}
-      ${list.length > 0 && html`<button class="chip small ghost" onClick=${() => setMode(mode === 'edit' ? null : 'edit')}>${mode === 'edit' ? '終わる' : '編集'}</button>`}
+      ${mode !== 'edit' && html`<button class="chip small ghost" onClick=${() => setMode(mode === 'add' ? null : 'add')}>＋ ${label}を追加</button>`}
+      ${list.length > 0 && html`<button class="chip small ghost" onClick=${() => setMode(mode === 'edit' ? null : 'edit')}>${mode === 'edit' ? '編集を終える' : '候補を編集'}</button>`}
     </div>
-    ${mode === 'add' && html`<div class="inline"><input autoFocus value=${v} maxLength="16" placeholder=${placeholder} onChange=${(e) => setV(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && add()} /><button class="btn small primary" onClick=${add}>足す</button></div>`}
+    ${mode === 'add' && html`<div class="inline"><input autoFocus value=${v} maxLength="16" placeholder=${placeholder} onChange=${(e) => setV(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && add()} /><button class="btn small primary" onClick=${add}>追加</button></div>`}
   </div></div>`;
 }
 
@@ -145,7 +145,9 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   const [count, setCount] = useState(0);
   const [showReceipt, setShowReceipt] = useState(false);
   const [items, setItems] = useState(init.items || []);
-  const [sub, setSub] = useState(null); // 'more' | 'items' | 'pick'
+  const [prevOn, setPrevOn] = useState(false); // 「前の記録から選ぶ」を開いているか
+  const [moreOn, setMoreOn] = useState(false); // 「お店・写真・メモ・内訳」を開いているか
+  const [rcDirty, setRcDirty] = useState(false);
   const [fromId, setFromId] = useState(init.fromId || '');
   const [toPick, setToId] = useState(init.toId ?? (init.type === 'move' ? '' : null)); // null = まだ選んでいない(最初の預金口座にする)
   const toId = toPick ?? (S.all('asset').find((a) => (a.group || 'cash') === 'cash')?.id || '');
@@ -177,7 +179,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
       if (seen.has(k) || !k.includes(f) || k === f) continue;
       seen.add(k);
       out.push(t);
-      if (out.length >= 5) break;
+      if (out.length >= 8) break;
     }
     return out;
   }, [memo, type, all]);
@@ -226,7 +228,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
     if (d.p !== presetKey) return;
     setType(d.type); setExpr(d.expr); setMemo(d.memo); setDate(page && !d.expr ? today() : d.date); setCat(d.cat); setCatTouched(d.catTouched); setSubcat0(d.subcat); setSubTouched(d.subTouched); setTags(d.tags || []); setItems(d.items || []); setMore(d.more); setFromId(d.fromId || ''); setToId(d.toId ?? null);
   }, page);
-  const clear = () => { setExpr(''); setMemo(''); setItems([]); setSubcat0(''); setTags([]); setKp(false); setMore((m) => moreOf({ pay: m.pay })); setCatTouched(false); setSubTouched(false); };
+  const clear = () => { setExpr(''); setMemo(''); setItems([]); setSubcat0(''); setTags([]); setKp(false); setMore((m) => moreOf({ pay: m.pay })); setCatTouched(false); setSubTouched(false); setPrevOn(false); setMoreOn(false); };
 
   const doSave = async (close) => {
     if (!amount) { setKp(true); return app.toast('金額を入れてください'); }
@@ -267,7 +269,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
     app.toast(editing ? '直しました' : done, editing ? () => S.save('tx', tx) : () => S.remove(id));
   };
   const del = async (close) => {
-    if (!(await app.ask({ title: 'この記録を消しますか?', body: `${mdw(tx.date)} ${tx.cat} ${yen(tx.amount)}`, ok: '消す', danger: true }))) return;
+    if (!(await app.ask({ title: 'この記録を消しますか?', body: `${mdw(tx.date)} ${tx.cat} ${yen(tx.amount)}`, ok: 'この記録を消す', danger: true }))) return;
     await S.remove(tx.id);
     close();
     app.toast('消しました', () => S.restore(tx.id));
@@ -279,18 +281,21 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   const favList = !editing ? favs().filter((f) => f.type === type).slice(0, 8) : [];
   const usual = useMemo(() => (editing ? [] : usualList(all, type, new Set(favList.map(sameOf)))), [all, type, editing]);
   const accts = [{ v: '', label: '手元のお金' }, ...S.all('asset').map((a) => ({ v: a.id, label: a.name }))];
+  const itemN = items.filter((x) => x.n || x.a).length;
+  const filled = [more.photos.length ? `写真${more.photos.length}` : '', more.store, more.note ? 'メモ' : '', type === 'out' && itemN ? `内訳${itemN}点` : ''].filter(Boolean).join('・');
   const top = html`
       ${draft.found && dirty && html`<div class="strip draft"><span>書きかけを戻しました</span><button class="btn small" onClick=${() => { if (page) clear(); draft.clear(); if (!page) onClose(); }}>捨てる</button></div>`}
       ${isTr(type) && html`<div class="pick-row"><span class="fl">種類</span><div class="pick-body"><${Radios} label="振替の種類" value=${type} onChange=${setType} options=${[{ v: 'inv', label: '投資へ' }, { v: 'move', label: '口座間の移動' }]} /></div></div>`}
-      ${(favList.length > 0 || usual.length > 0) && html`<div class="row-chips favs">${favList.map((f) => html`<button key=${f.id} class="chip small" onClick=${() => { vibrate(5); fill(f); }}><span class="star">★</span>${favLabel(f)}</button>`)}${usual.map((t) => html`<button key=${t.id} class="chip small" onClick=${() => { vibrate(5); fill(copyLike(t)); }}>${chipLabel(t)}</button>`)}</div>`}
       <div class="frow"><span class="fl">日付</span>
         <button class="dn" onClick=${() => setDate(addDays(date, -1))} aria-label="前の日">‹</button>
         <label class="dpill"><b>${+date.slice(5, 7)}月${+date.slice(8)}日(${mdw(date).slice(-2, -1)})</b>${date.slice(0, 4) !== today().slice(0, 4) && html`<small>${date.slice(0, 4)}年</small>`}<input ref=${dateRef} type="date" value=${date} onChange=${(e) => e.target.value && setDate(e.target.value)} class="hidden-date" /></label>
         <button class="dn" onClick=${() => setDate(addDays(date, 1))} aria-label="次の日">›</button>
         ${date !== today() ? html`<button class="today-btn" onClick=${() => setDate(today())}>今日</button>` : html`<button class="today-btn" onClick=${() => setDate(addDays(today(), -1))}>昨日</button>`}</div>
-      <div class="frow"><span class="fl">内容</span><input class="memo" placeholder="なくてもOK" value=${memo} onFocus=${() => { setKp(false); setMemoFocus(true); }} onBlur=${() => setMemoFocus(false)} onChange=${(e) => setMemo(e.target.value)} maxLength="60" />${!editing && html`<button class="hist-btn" onClick=${() => setSub('pick')}>前から</button>`}</div>
-      ${memoFocus && sugg.length > 0 && html`<div class="memo-sugg">${sugg.map((x) => html`<button key=${x.id} onMouseDown=${(e) => e.preventDefault()} onClick=${() => { vibrate(5); fill(copyLike(x), true); setMemoFocus(false); document.activeElement?.blur?.(); }}>
-        <span class="ms-m">${x.memo}</span><small>${[x.cat, x.sub].filter(Boolean).join('・')}</small><b class="num">${yen(x.amount)}</b></button>`)}</div>`}
+      <div class="frow"><span class="fl">内容</span><input class="memo" placeholder="なくてもよい" value=${memo} onFocus=${() => { setKp(false); setMemoFocus(true); }} onBlur=${() => setMemoFocus(false)} onChange=${(e) => setMemo(e.target.value)} maxLength="60" />${!editing && html`<button class="hist-btn" aria-expanded=${prevOn} onClick=${() => { setKp(false); setPrevOn(!prevOn); }}>前の記録から選ぶ</button>`}</div>
+      ${!editing && html`<div class="row-chips favs">${memoFocus && sugg.length > 0
+        ? sugg.map((x) => html`<button key=${x.id} class="chip small" onMouseDown=${(e) => e.preventDefault()} onClick=${() => { vibrate(5); fill(copyLike(x), true); setMemoFocus(false); document.activeElement?.blur?.(); }}>${x.memo}<small>${x.sub || x.cat}</small>${yen(x.amount)}</button>`)
+        : html`${favList.map((f) => html`<button key=${f.id} class="chip small" onClick=${() => { vibrate(5); fill(f); }}><span class="star">★</span>${favLabel(f)}</button>`)}${usual.map((t) => html`<button key=${t.id} class="chip small" onClick=${() => { vibrate(5); fill(copyLike(t)); }}>${chipLabel(t)}</button>`)}`}</div>
+        <${Fold} open=${prevOn} id="prev-rec">${() => html`<${PrevRecords} key=${type} type=${type} onPick=${(x) => { vibrate(5); fill(x); setPrevOn(false); }} />`}</${Fold}>`}
       <div class="frow" style=${{ '--ac': accent }}><span class="fl">金額</span>
         <button class=${'afield' + (kp ? ' on' : '')} aria-expanded=${kp} aria-label=${`金額 ${amount}円。押すとテンキー`} onClick=${() => { vibrate(5); document.activeElement?.blur?.(); setKp(!kp); }}><b class="num">${amount ? amount.toLocaleString('ja-JP') : '0'}</b>${/[+\-×÷]/.test(expr) && html`<small class="expr">${expr}</small>`}</button><span class="fu">円</span></div>
       ${tx?.pending && html`<div class="note warn">仮の金額で入っています。明細を見て、金額を直して保存してください。</div>`}
@@ -299,7 +304,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
         <button class="icon-btn" aria-label="どこから と どこへ を入れかえる" onClick=${() => { setFromId(toId); setToId(fromId); }}><${Icon} k="swap" size="20" /></button>
         <label class="field"><span>どこへ</span><select value=${toId} onChange=${(e) => setToId(e.target.value)}>${accts.map((a) => html`<option key=${a.v} value=${a.v}>${a.label}</option>`)}</select></label></div>
         <p class="fine">口座の間でお金を動かしただけの記録です。支出・収入・収支には数えず、それぞれの残高だけが変わります。${accts.length < 2 ? '先に口座を登録してください。' : ''}</p>
-        ${accts.length < 2 && html`<button class="btn small" onClick=${() => app.open('asset')}>口座を足す</button>`}`}
+        ${accts.length < 2 && html`<button class="btn small" onClick=${() => app.open('asset')}>口座を追加</button>`}`}
       ${type !== 'move' && html`<div class="cat-grid">
         ${shownCats.map((c) => {
           const ci = catInfo(c.id, conf);
@@ -312,25 +317,16 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
       </div>`}
       ${noInv && cat && html`<${SubPicker} cat=${cat} value=${subcat} onChange=${(v) => { setSubTouched(true); setSubcat(v); }} />`}
       ${noInv && cat && subcat && html`<${TagPicker} cat=${cat} sub=${subcat} value=${tags} onChange=${setTags} />`}
-      ${type === 'out' && html`<div class="pick-row"><span class="fl">払い方</span><div class="pick-body"><${Radios} label="払い方" value=${more.pay} onChange=${(p) => setMore((m) => ({ ...m, pay: p }))} options=${[...PAY, ...(more.pay && !PAY.includes(more.pay) ? [more.pay] : []), ''].map((p) => ({ v: p, label: p ? PAY_SHORT[p] || p : 'なし' }))} /></div></div>`}`;
-  const filled = [more.photos.length ? `写真${more.photos.length}` : '', more.store, more.note ? 'メモ' : '', items.length ? `内訳${items.length}` : ''].filter(Boolean).join('・');
-  const tools = html`<div class="ktool">
-        <button class="more-btn" onClick=${() => setSub('more')}><${Icon} k="plus" size="16" w="2.2" />詳しく${filled && html`<small>${filled}</small>`}</button>
-        ${kp && html`<${React.Fragment}>
+      ${type === 'out' && html`<div class="pick-row"><span class="fl">払い方</span><div class="pick-body"><${Radios} label="払い方" value=${more.pay} onChange=${(p) => setMore((m) => ({ ...m, pay: p }))} options=${[...PAY, ...(more.pay && !PAY.includes(more.pay) ? [more.pay] : []), ''].map((p) => ({ v: p, label: p ? PAY_SHORT[p] || p : 'なし' }))} /></div></div>`}
+      <div class="more-box"><button class="more-h" aria-expanded=${moreOn} aria-controls="more-fields" onClick=${() => { vibrate(4); setKp(false); setMoreOn(!moreOn); }}><span>${type === 'out' ? 'お店・写真・メモ・内訳' : type === 'in' ? '入金元・写真・メモ' : type === 'inv' ? '投資先・メモ' : 'お店・写真・メモ'}</span>${filled && html`<small>${filled}</small>`}<${Chev} open=${moreOn} /></button>
+        <${Fold} open=${moreOn} id="more-fields">${() => html`<${MoreFields} type=${type} value=${more} onChange=${setMore} items=${items} onItems=${setItems} cat=${cat} typed=${typed} />`}</${Fold}></div>`;
+  const tools = kp && html`<div class="ktool">
         <button class="tax" onClick=${() => amount && setExpr(String(Math.round(amount * 1.08)))}>税込8%</button>
         <button class="tax" onClick=${() => amount && setExpr(String(Math.round(amount * 1.1)))}>税込10%</button>
-        <button class="tax kp-close" onClick=${() => { if (/[+\-×÷]/.test(expr)) setExpr(String(evalExpr(expr) || '')); setKp(false); }}>閉じる</button>
-        </${React.Fragment}>`}
+        <button class="tax kp-close" onClick=${() => { if (/[+\-×÷]/.test(expr)) setExpr(String(evalExpr(expr) || '')); setKp(false); }}>テンキーを閉じる</button>
       </div>`;
   const pad = kp && html`<div ref=${kpRef}><${Keypad} expr=${expr} setExpr=${setExpr} /></div>`;
-  const reg = (close) => html`<button class="btn primary wide reg" style=${{ background: accent }} onClick=${() => doSave(close)}>${regLabel}</button>`;
-
-  const subs = html`<${React.Fragment}>
-    ${showReceipt && html`<${ReceiptSheet} onClose=${() => setShowReceipt(false)} onDone=${page ? null : onClose} />`}
-    ${sub === 'more' && html`<${MoreSheet} type=${type} value=${more} onChange=${setMore} itemCount=${items.length} onItems=${() => setTimeout(() => setSub('items'), 220)} onClose=${() => setSub((x) => (x === 'more' ? null : x))} />`}
-    ${sub === 'items' && html`<${ItemsSheet} items=${items} cat=${cat} amount=${typed} onDone=${setItems} onClose=${() => setSub(null)} />`}
-    ${sub === 'pick' && html`<${PickSheet} type=${type} onPick=${fill} onClose=${() => setSub(null)} />`}
-  </${React.Fragment}>`;
+  const reg = (close) => html`<${SumRow} label=${[type === 'in' ? '収入の合計' : type === 'inv' ? '投資の合計' : type === 'move' ? '移動する金額' : '支出の合計', type !== 'move' && cat].filter(Boolean).join('・')} value=${yen(amount)} /><button class="btn primary wide reg" style=${{ background: accent }} onClick=${() => doSave(close)}>${regLabel}</button>`;
 
   if (page) {
     const key = periodKeyOf(today(), conf.startDay);
@@ -338,17 +334,18 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
     const todayList = all.filter((t) => t.date === today() && !t.rec && t.src !== 'plan');
     return html`<${React.Fragment}><div class="entry-page">
     <${Bar} right=${html`<button class="icon-btn" onClick=${() => setShowReceipt(true)} aria-label="レシートを読む"><${Icon} k="camera" /></button>`}>${seg}</${Bar}>
-      <${Totals} compact title="今月の合計" s=${s} onClick=${() => app.go('records')}>${conf.budget > 0 && html`<span class="tt-bud">${conf.budget - s.out >= 0 ? `予算まで あと ${yen(conf.budget - s.out)}` : `予算を ${yen(s.out - conf.budget)} 超過`}</span><${Meter} value=${s.out} max=${conf.budget} color="var(--out)" />`}</${Totals}>
+      <${Totals} compact title=${totalTitle(key, conf.startDay)} s=${s} onClick=${() => app.go('records')}>${conf.budget > 0 && html`<${Meter} value=${s.out} max=${conf.budget} color="var(--out)" /><span class=${'tt-bud' + (s.out > conf.budget ? ' warn-t' : '')}>${conf.budget - s.out >= 0 ? `予算まであと ${yen(conf.budget - s.out)}` : `予算超過 ${yen(s.out - conf.budget)}`}</span>`}</${Totals}>
     <div class="ep-mid entry" ref=${midRef}>
       ${todo.length > 0 && html`<button class="strip warn" onClick=${() => (todo[0].tx ? app.edit(S.getOne(todo[0].tx)) : app.go(todo[0].go || 'recs'))}><span>確認してほしいこと ${todo.length}件(${todo[0].title})</span><span class="chev">›</span></button>`}
       ${top}
       ${todayList.length > 0 && html`<div class="today-list"><button class="tl-h" onClick=${() => app.go('records')}><span>今日の記録 ${todayList.length}件</span><b class="num">${yen(todayList.filter((t) => t.type === 'out').reduce((a, t) => a + t.amount, 0))}</b><span class="chev">›</span></button>
         ${todayList.slice(0, 4).map((t) => html`<${TxRow} key=${t.id} t=${t} conf=${conf} />`)}</div>`}</div>
     <div class="ep-bot">${tools}${pad}${reg(() => {})}</div>
-  </div>${subs}</${React.Fragment}>`;
+  </div>${showReceipt && html`<${ReceiptSheet} onClose=${() => setShowReceipt(false)} />`}</${React.Fragment}>`;
   }
 
-  return html`<${React.Fragment}><${Sheet} title=${editing ? '記録を直す' : '記録する'} onClose=${onClose} full dirty=${dirty} onDiscard=${draft.clear}
+  return html`<${Sheet} title=${editing ? '記録を直す' : '記録を追加'} onClose=${onClose} full dirty=${dirty} onDiscard=${draft.clear}
+    view=${showReceipt && { title: 'レシートを読む', back: () => setShowReceipt(false), dirty: rcDirty, pane: (close) => html`<${ReceiptPane} close=${close} onDirty=${setRcDirty} />` }}
     right=${!editing && html`<button class="icon-btn" onClick=${() => setShowReceipt(true)} aria-label="レシートを読む"><${Icon} k="camera" /></button>`}
     foot=${(close) => reg(close)}>
     ${(close) => html`<div class="entry">
@@ -359,10 +356,15 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
       ${editing && html`<div class="entry-foot"><button class="text-btn danger" onClick=${() => del(close)}>この記録を消す</button></div>`}
       ${!editing && html`<label class="cont"><input type="checkbox" checked=${cont} onChange=${(e) => setCont(e.target.checked)} /> 続けて入力${count ? `(${count})` : ''}</label>`}
     </div>`}
-  </${Sheet}>${subs}</${React.Fragment}>`;
+  </${Sheet}>`;
 }
 
-export function ReceiptSheet({ onClose, onDone }) {
+// レシートを読む: 入力の画面からは新しい窓で、記録の窓の中からは中身を切りかえて使う(窓は重ねない)
+export function ReceiptSheet({ onClose }) {
+  const [dirty, setDirty] = useState(false);
+  return html`<${Sheet} title="レシートを読む" onClose=${onClose} full dirty=${dirty} pane=${(close) => html`<${ReceiptPane} close=${close} onDirty=${setDirty} />`} />`;
+}
+function ReceiptPane({ close, onDirty }) {
   const app = useApp();
   const conf = getConf();
   const [state, setState] = useState('pick');
@@ -373,6 +375,7 @@ export function ReceiptSheet({ onClose, onDone }) {
   const fileData = useRef(null);
   const inRef = useRef(null);
   const cats = catList('out', conf).map((c) => c.id);
+  useEffect(() => { onDirty(state === 'check'); return () => onDirty(false); }, [state]);
   const go = async (file) => {
     if (!file) return;
     if (!getKey()) return setErr('レシートを読むには、設定で合言葉を入れてください');
@@ -392,7 +395,7 @@ export function ReceiptSheet({ onClose, onDone }) {
       setState(fileData.current ? 'err' : 'pick');
     }
   };
-  const save = async (close) => {
+  const save = async () => {
     const list = res.parts.filter((p) => p.amount > 0).map((p, i) => ({ ...(cleanItems(p.items, p.cat).length ? { items: cleanItems(p.items, p.cat) } : {}), ...(res.store ? { store: res.store.slice(0, 40) } : {}), id: uid('t'), type: 'out', amount: p.amount, cat: p.cat, date: res.date, memo: [res.store, p.memo].filter(Boolean).join(' ').slice(0, 60), pay: /カード/.test(res.pay || '') ? 'カード' : /電子|QR|pay/i.test(res.pay || '') ? 'QR・電子マネー' : /現金/.test(res.pay || '') ? '現金' : '', src: 'receipt', t: Date.now() + i }));
     // レシートの写真も、記録に残す(分けた記録どうしで1枚を共有)
     if (keepPhoto && fileData.current && list.length) {
@@ -402,41 +405,41 @@ export function ReceiptSheet({ onClose, onDone }) {
     }
     await S.saveMany('tx', list);
     close();
-    onDone && onDone();
     app.toast(`レシートから ${list.length}件・${yen(list.reduce((s, x) => s + x.amount, 0))} を記録`);
   };
   const upd = (i, k, v) => setRes({ ...res, parts: res.parts.map((p, j) => (j === i ? { ...p, [k]: v } : p)) });
   const partsSum = res ? res.parts.reduce((s, p) => s + (+p.amount || 0), 0) : 0;
-  return html`<${Sheet} title="レシートを読む" onClose=${onClose} full dirty=${state === 'check'}
-    foot=${state === 'check' && ((close) => html`<button class="btn primary wide" onClick=${() => save(close)}>この内容で記録(${yen(partsSum)})</button>`)}>
+  const photo = html`<div class="rc-photo">${img ? html`<img src=${img} alt="選んだレシート" />` : html`<${Skel} h="100%" />`}</div>`;
+  return html`<${React.Fragment}><div class="sheet-body">
     ${state === 'pick' && html`<div class="receipt-pick">
-      <p class="muted">レシート・支払い画面・明細のスクショを撮るか選ぶと、AIが店・日付・金額・カテゴリと、買ったもの(品目)を読み取ります。食料品と日用品が混ざっていれば分けます。</p>
-      <button class="btn primary wide big" onClick=${() => inRef.current.click()}>撮る・写真を選ぶ</button>
+      <p class="muted">レシート・支払い画面・明細のスクショから、お店・日付・金額・カテゴリ・買ったものを読み取ります。</p>
+      <button class="btn primary wide big" onClick=${() => inRef.current.click()}>写真を撮る・選ぶ</button>
       <input ref=${inRef} type="file" accept="image/*" hidden onChange=${(e) => go(e.target.files[0])} />
-      ${err && html`<div class="note warn">${err}</div>`}
-      <div class="note">claude.ai のアプリに写真を貼って「家計簿」と送っても記録できます(設定 → Claudeとの連携)。</div>
+      ${err && html`<div class="note warn" role="alert">${err}</div>`}
     </div>`}
-    ${state === 'busy' && html`<div class="receipt-busy">${img && html`<img src=${img} alt="" />`}<div class="spinner"></div><p>読み取り中…</p>
-      <div class="rc-skel"><${Skel} w="60%" /><${Skel} /><${Skel} w="80%" /></div></div>`}
-    ${state === 'err' && html`<div class="receipt-busy">${img && html`<img src=${img} alt="選んだ写真" />`}<div class="note warn" role="alert">${err}</div><button class="btn primary wide" onClick=${() => go(fileData.current)}>同じ写真でやり直す</button><button class="btn wide" onClick=${() => { setErr(''); setState('pick'); }}>写真を選び直す</button></div>`}
+    ${state === 'busy' && html`<div class="receipt-check" role="status" aria-label="レシートを読み取り中">${photo}
+      <div class="form-grid"><div class="field"><span>お店</span><${Skel} h="46px" /></div><div class="field"><span>日付</span><${Skel} h="46px" /></div></div>
+      ${[0, 1].map((i) => html`<div key=${i} class="rc-block"><div class="rc-part"><${Skel} h="44px" /><div class="rc-memo"><${Skel} h="44px" /></div><${Skel} h="44px" /><span></span></div><p class="rc-sk-i">内訳</p></div>`)}</div>`}
+    ${state === 'err' && html`<div class="receipt-check">${photo}<div class="note warn" role="alert">${err}</div><button class="btn primary wide" onClick=${() => go(fileData.current)}>同じ写真でもう一度読み取る</button><button class="btn wide" onClick=${() => { setErr(''); setState('pick'); }}>写真を選び直す</button></div>`}
     ${state === 'check' && res && html`<div class="receipt-check">
-      ${img && html`<img class="rc-img" src=${img} alt="レシート" />`}
+      ${photo}
       <div class="form-grid">
         <label class="field"><span>お店</span><input value=${res.store} onChange=${(e) => setRes({ ...res, store: e.target.value })} /></label>
         <label class="field"><span>日付</span><input type="date" value=${res.date} onChange=${(e) => setRes({ ...res, date: e.target.value })} /></label>
       </div>
-      ${res.total && Math.abs(res.total - partsSum) > 1 && html`<div class="note warn">レシートの合計 ${yen(res.total)} と内訳の合計 ${yen(partsSum)} がずれています</div>`}
       ${res.parts.map((p, i) => html`<div key=${i} class="rc-block"><div class="rc-part">
-        <select value=${p.cat} onChange=${(e) => upd(i, 'cat', e.target.value)}>${cats.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}</select>
-        <input class="rc-memo" value=${p.memo} placeholder="メモ" onChange=${(e) => upd(i, 'memo', e.target.value)} />
-        <input class="rc-amt num" inputmode="numeric" value=${p.amount} onChange=${(e) => upd(i, 'amount', +e.target.value.replace(/\D/g, '') || 0)} />
+        <select value=${p.cat} aria-label="カテゴリ" onChange=${(e) => upd(i, 'cat', e.target.value)}>${cats.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}</select>
+        <input class="rc-memo" value=${p.memo} placeholder="内容" onChange=${(e) => upd(i, 'memo', e.target.value)} />
+        <input class="rc-amt num" inputmode="numeric" aria-label="金額" value=${p.amount} onChange=${(e) => upd(i, 'amount', +e.target.value.replace(/\D/g, '') || 0)} />
         <button class="icon-btn" aria-label="この行を消す" onClick=${() => setRes({ ...res, parts: res.parts.filter((_, j) => j !== i) })}>✕</button>
       </div>
       <details class="rc-items"><summary>内訳 ${p.items?.length || 0}点</summary><${ItemRows} items=${p.items || []} cat=${p.cat} onChange=${(v) => upd(i, 'items', v)} /></details></div>`)}
+      <button class="text-btn" onClick=${() => setRes({ ...res, parts: [...res.parts, { cat: 'その他', amount: 0, memo: '' }] })}>＋ 支出を追加</button>
       <label class="check"><input type="checkbox" checked=${keepPhoto} onChange=${(e) => setKeepPhoto(e.target.checked)} /> レシートの写真も残す</label>
-      <button class="text-btn" onClick=${() => setRes({ ...res, parts: [...res.parts, { cat: 'その他', amount: 0, memo: '' }] })}>＋ 行を足す</button>
+      ${res.total && Math.abs(res.total - partsSum) > 1 && html`<div class="note warn">レシートに書かれた合計は ${yen(res.total)} です。下の合計と ${yen(Math.abs(res.total - partsSum))} ちがいます。</div>`}
     </div>`}
-  </${Sheet}>`;
+  </div>
+  ${(state === 'busy' || state === 'check') && html`<div class="sheet-foot"><${SumRow} label="支出の合計" value=${state === 'check' ? yen(partsSum) : '—'} /><button class="btn primary wide reg" disabled=${state === 'busy' || !partsSum} onClick=${save}>${state === 'busy' ? '読み取り中…' : '支出を記録する'}</button></div>`}</${React.Fragment}>`;
 }
 
 // ---- ほかのアプリの記録を貼り付け / CSV で取り込む

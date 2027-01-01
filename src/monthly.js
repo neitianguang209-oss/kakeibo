@@ -1,7 +1,7 @@
 // 月末の残高: 月に1回、口座・資産クラスごとの残高を残す(kind = snap、id = snap_YYYY-MM で2台でも重ならない)
 // 入れる画面には、記録と株価から計算した値を先に入れておく。合っていればそのまま保存、違えば直すだけ
 import React, { useState, useMemo, useEffect } from 'react';
-import { html, useApp, Seg, Sheet, NumInput } from './ui.js';
+import { html, useApp, Seg, Sheet, NumInput, SumRow } from './ui.js';
 import { StackChart } from './charts.js';
 import { yen, pm, tone, today, sum, short, ym, addMonths, daysInMonth } from './util.js';
 import { txs, getConf, cashAt, qtyAt, priceAt, unitOf, isFundSym, assetValueAt } from './calc.js';
@@ -102,8 +102,8 @@ export function MonthCard() {
   };
   const recent = [...list].reverse().slice(0, 12);
   return html`<section class="card">
-    <div class="card-h"><h3>月末の残高</h3><button class="text-btn" onClick=${() => app.open('snap', { month: missing ? prev : ym(today()) })}>＋ 記録</button></div>
-    ${missing && html`<button class="note" style=${{ width: '100%', textAlign: 'left' }} onClick=${() => app.open('snap', { month: prev })}>${+prev.slice(5)}月末の残高がまだです。計算した値が入っているので、確かめて保存するだけです ›</button>`}
+    <div class="card-h"><h3>月末の残高</h3><button class="text-btn" onClick=${() => app.open('snap', { month: missing ? prev : ym(today()) })}>＋ 月末の残高を記録</button></div>
+    ${missing && html`<button class="note" style=${{ width: '100%', textAlign: 'left' }} onClick=${() => app.open('snap', { month: prev })}>${+prev.slice(5)}月末の残高が未確認です ›</button>`}
     ${list.length >= 2 ? html`<${React.Fragment}>
       <div class="row-btns" style=${{ marginTop: 0 }}>
         <${Seg} small value=${range} onChange=${setRange} options=${[{ v: 12, label: '1年' }, { v: 36, label: '3年' }, { v: 0, label: '全部' }]} />
@@ -114,7 +114,7 @@ export function MonthCard() {
         fmtY=${(v, full) => (full ? yen(v) : short(v))} />
       <div class="legend">${[...series].reverse().map((s) => html`<span key=${s.key}><i style=${{ background: s.color }}></i>${s.label}</span>`)}</div>
       <${NoteBar} xs=${xs} notes=${notes} scope="total" picked=${picked} />`
-      : html`<p class="muted">月に1回、月末の口座・資産ごとの残高を残すと、総資産の推移が年単位で見られます。${list.length === 1 ? 'あと1か月分でグラフになります。' : ''}</p>`}
+      : html`<p class="muted">2か月分の残高が入ると、ここにグラフが出ます。</p>`}
     ${firstMonth() && firstMonth() < prev && html`<button class="text-btn" onClick=${fill}>記録が無い過去の月を、計算した値で埋める ›</button>`}
     ${recent.length > 0 && html`<div class="sec flush" style=${{ marginTop: 8 }}>${recent.map((s, i) => {
       const t = snapTotals(s).total;
@@ -158,7 +158,7 @@ export function SnapSheet({ month: m0, onClose }) {
   };
   const total = sum(rows || [], (r) => +r.v || 0);
   return html`<${Sheet} title="月末の残高" onClose=${onClose} dirty=${dirty} full
-    foot=${(close) => html`${saved && html`<button class="btn ghost danger" onClick=${() => del(close)}>消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
+    foot=${(close) => html`<${SumRow} label=${`${+month.slice(5)}月末の合計`} value=${yen(total)} />${saved && html`<button class="btn ghost danger" onClick=${() => del(close)}>残高を消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>月末の残高を保存する</button>`}>
     <div class="form">
       <label class="field"><span>何月末</span><input type="month" value=${month} max=${ym(today())} onChange=${(e) => e.target.value && setMonth(e.target.value)} /></label>
       <div class="note">${saved && !saved.auto ? '保存した値です。直したいところだけ書きかえてください。' : '家計簿の記録と株価から計算した値が入っています。証券会社や通帳と違うところだけ直して保存してください。'}${month === ym(today()) ? '(今月は今日の値)' : ''}</div>
@@ -170,10 +170,9 @@ export function SnapSheet({ month: m0, onClose }) {
           ${l.map((r) => html`<div key=${r.k} class="snap-row"><span>${r.label}${r.qty ? html`<small>${r.cls === 'fund' ? Math.round(r.qty).toLocaleString() + '口' : (+r.qty).toLocaleString() + '株'}</small>` : r.k === 'cash' ? html`<small>記録から計算</small>` : null}</span><${NumInput} value=${r.v} onChange=${(v) => set(r.k, v)} placeholder="値段なし" suffix="円" /></div>`)}
         </div>`;
       })}
-      ${rows && !rows.length && html`<p class="muted">口座や持っている株がまだありません。「内訳」から口座を足すか、株・投信を登録してください。</p>`}
-      <div class="snap-head"><span>合計</span><b class="num">${yen(total)}</b></div>
+      ${rows && !rows.length && html`<p class="muted">口座や持っている株がまだありません。「内訳」から口座を追加するか、株・投信を登録してください。</p>`}
       <button class="text-btn" onClick=${resetAuto}>計算した値に戻す</button>
-      <p class="fine">口座は資産タブの「内訳 → 口座・資産を足す」で増やせます(証券口座の預り金なども)。株・投信は銘柄ごとの評価額で残ります。</p>
+      <p class="fine">口座は資産タブの「内訳 → 口座・資産を追加」で増やせます(証券口座の預り金なども)。株・投信は銘柄ごとの評価額で残ります。</p>
     </div>
   </${Sheet}>`;
 }

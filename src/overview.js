@@ -1,4 +1,4 @@
-// 期間のカード(月・週)・12か月の俯瞰・週のふりかえり・レビュー履歴
+// 期間のカード(月・週)・12か月の一覧・週ごとの集計・レビュー履歴
 import React, { useMemo } from 'react';
 import { html, useApp, Empty, PageHead } from './ui.js';
 import { Carousel, Pick, BudgetLeft, Acc, AllToggle } from './parts.js';
@@ -25,6 +25,7 @@ export function monthKeys(list, conf, ahead = 0) {
 
 // ---- 月・週のカード。中の 支出/収入/投資 は、onMode があれば切りかえ(ラジオ)になる
 export function PeriodCards({ kind = 'month', keys, k, onKey, mode, onMode, conf, list, footer }) {
+  const app = useApp();
   const at = Math.max(0, keys.indexOf(k));
   const week = kind === 'week';
   const cur = week ? weekOf(today()) : periodKeyOf(today(), conf.startDay);
@@ -37,15 +38,16 @@ export function PeriodCards({ kind = 'month', keys, k, onKey, mode, onMode, conf
     const title = week ? weekLabel(key) : `${key.slice(0, 4)}年${+key.slice(5)}月`;
     const cell = (v, l, a, c) => {
       const inner = html`<${React.Fragment}><small>${l}</small><b class=${'num ' + c}>${yen(a)}</b></${React.Fragment}>`;
-      return onMode ? html`<button key=${v} role="radio" aria-checked=${mode === v} class=${mode === v ? 'on' : ''} onClick=${() => onMode(v)}>${inner}</button>` : html`<span key=${v}>${inner}</span>`;
+      const cls = v === 'out' ? 'mc-o' : '';
+      return onMode ? html`<button key=${v} role="radio" aria-checked=${mode === v} class=${cls + (mode === v ? ' on' : '')} onClick=${() => onMode(v)}>${inner}</button>` : html`<span key=${v} class=${cls}>${inner}</span>`;
     };
+    const empty = !s.list.length && i > 0 && key <= cur;
     return html`<div class=${'mcard' + (on ? ' on' : '')}>
-      <div class="mc-h"><b>${title}</b>${key === cur && html`<em class="tag">${week ? '今週' : '今月'}</em>`}${key > cur && html`<em class="tag">予定</em>`}${!week && conf.startDay > 1 && html`<small>${md(s.start)}〜${md(s.end)}</small>`}
-        ${!week && conf.budget > 0 && key <= cur ? html`<${BudgetLeft} k=${key} out=${s.out} budget=${conf.budget} isCur=${on && key === cur} />` : null}</div>
-      <div class="mc-3" role=${onMode ? 'radiogroup' : null} aria-label=${onMode ? '見るお金' : null}>${cell('out', '支出', s.out, 'out')}${cell('in', '収入', s.in, 'in')}${cell('inv', '投資', s.inv, 'inv')}</div>
-      <div class="mc-f">${!s.list.length && i > 0 && key <= cur
-        ? html`<span>記録はまだありません</span><button class="text-btn" onClick=${() => go(i - 1)}>${week ? '前の週' : key === cur ? '先月' : '前の月'}を見る ›</button>`
-        : html`<span>収支 <b class=${'num ' + (net >= 0 ? 'in' : 'out')}>${yen(net, true)}</b></span>${footer?.(s, key)}`}</div>
+      <div class="mc-h"><b>${title}</b><small>${[key === cur ? (week ? '今週' : '今月') : key > cur ? '予定' : '', !week && conf.startDay > 1 ? `${md(s.start)}〜${md(s.end)}` : ''].filter(Boolean).join('・')}</small></div>
+      <div class="mc-3" role=${onMode ? 'radiogroup' : null} aria-label=${onMode ? '見るお金' : null}>${cell('out', '支出', s.out, 'out')}${cell('in', '収入', s.in, 'in')}${cell('inv', '投資', s.inv, 'inv')}<span><small>収支</small><b class=${'num ' + (net >= 0 ? 'in' : 'out')}>${yen(net, true)}</b></span></div>
+      <div class="mc-f">${empty
+        ? html`<button class="text-btn" onClick=${() => go(i - 1)}>${week ? '前の週' : key === cur ? '先月' : '前の月'}を開く</button>`
+        : html`${!week && conf.budget > 0 && key <= cur ? html`<${BudgetLeft} k=${key} out=${s.out} budget=${conf.budget} isCur=${on && key === cur} onClick=${(e) => app.go('budget', 'in', e.currentTarget)} />` : html`<span></span>`}${footer?.(s, key)}`}</div>
     </div>`;
   };
   const y = k.slice(0, 4);
@@ -60,7 +62,7 @@ export function PeriodCards({ kind = 'month', keys, k, onKey, mode, onMode, conf
   </${Carousel}>`;
 }
 
-// ---- 12か月の俯瞰: 小さな円が12個。押すとその月へ寄る
+// ---- 12か月の一覧: 小さな円が12個。押すとその月を開く
 export function YearGrid({ year, conf, onPick }) {
   const cur = periodKeyOf(today(), conf.startDay);
   const ms = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).map((key) => sumOf(key, conf));
@@ -81,17 +83,16 @@ export function TopCats({ s, conf, months, year, onZoom, at, onAt }) {
   const last = `${year}-12` < cur ? `${year}-12` : cur;
   const keys = Array.from({ length: 6 }, (_, i) => addMonths(last, i - 5));
   const i = Math.min(at, list.length - 1);
-  return html`<h4 class="grp">${year}年に多かった分類</h4>
+  return html`<h4 class="grp">${year}年に支出が多かった分類</h4>
     <${Carousel} keys=${list.map((c) => c.cat)} at=${i} onAt=${onAt} label="分類" render=${(k, n) => {
       const c = list[n];
-      return html`<div class="mcard tcard"><div class="mc-h"><b><${CatIcon} id=${k} conf=${conf} size="20" /> ${n + 1}位 ${k}</b><span class="num">${Math.round((c.amount / (s.out || 1)) * 100)}%</span></div>
+      return html`<div class="mcard tcard"><button class="mc-h" onClick=${(e) => onZoom(k, e.currentTarget)}><b><${CatIcon} id=${k} conf=${conf} size="20" /> ${k}</b><span class="num">${Math.round((c.amount / (s.out || 1)) * 100)}%</span><span class="chev">›</span></button>
         <div class="tc-n"><span><small>1年の合計</small><b class="num">${yen(c.amount)}</b></span><span><small>月の平均</small><b class="num">${yen(c.amount / months)}</b></span></div>
-        <${Bars} id=${`top:${year}:${k}`} labels=${keys.map((x) => +x.slice(5) + '月')} height=${110} fmt=${(v, full) => (full ? yen(v) : short(v))} series=${[{ key: 'v', label: 'ここ6か月', color: catInfo(k, conf).color, values: keys.map((x) => sumOf(x, conf).byCat.find((y) => y.cat === k)?.amount || 0) }]} />
-        <button class="text-btn" onClick=${(e) => onZoom(k, e.currentTarget)}>${k}をくわしく見る ›</button></div>`;
+        <${Bars} id=${`top:${year}:${k}`} labels=${keys.map((x) => +x.slice(5) + '月')} height=${110} fmt=${(v, full) => (full ? yen(v) : short(v))} series=${[{ key: 'v', label: 'ここ6か月', color: catInfo(k, conf).color, values: keys.map((x) => sumOf(x, conf).byCat.find((y) => y.cat === k)?.amount || 0) }]} /></div>`;
     }} />`;
 }
 
-// ---- 週のふりかえり(1枚)
+// ---- 週ごとの集計(1枚)
 export function WeekCard({ d, list, conf, bare }) {
   const app = useApp();
   const s = weekSum(list, d);
@@ -108,23 +109,23 @@ export function WeekCard({ d, list, conf, bare }) {
   const big = [...s.outList].filter((t) => !t.rec).sort((a, b) => b.amount - a.amount)[0];
   const top = s.byCat[0];
   return html`<div class=${bare ? 'wcard' : 'mcard wcard'}>
-    <div class="mc-h"><b>${weekLabel(d)}</b>${isCur && html`<em class="tag">今週</em>`}<span class="num">支出 ${yen(s.out)}</span></div>
+    <div class="mc-h"><b>${weekLabel(d)}</b>${isCur && html`<small>今週</small>`}<span class="num">支出 ${yen(s.out)}</span></div>
     <${Bars} id=${'wk:' + d} labels=${['月', '火', '水', '木', '金', '土', '日']} height=${100} fmt=${(v, full) => (full ? yen(v) : short(v))} series=${[{ key: 'v', label: '1日ごとの支出', color: 'var(--out)', values: days.map((x) => sum(by.get(x) || [], (t) => t.amount)) }]} />
     <div class="wc-l">
       <div><small>${isCur ? '前の週の同じ曜日まで' : '前の週'}より</small><b class=${'num' + (diff > 0 ? ' warn-t' : '')}>${diff > 0 ? '+' : diff < 0 ? '−' : '±'}${yen(Math.abs(diff))}</b></div>
       <div><small>使わなかった日</small><b class="num">${zero}日</b></div>
-      <div><small>いちばん多い分類</small><b>${top ? `${top.cat} ${yen(top.amount)}` : '—'}</b></div>
-      ${big ? html`<button onClick=${() => app.open('detail', big.id)}><small>大きな出費 ›</small><b class="num">${yen(big.amount)}</b></button>` : html`<div><small>大きな出費</small><b>—</b></div>`}
+      <div><small>支出が多い分類</small><b>${top ? `${top.cat} ${yen(top.amount)}` : '—'}</b></div>
+      ${big ? html`<button onClick=${() => app.open('detail', big.id)}><small>金額の大きい支出</small><b class="num">${yen(big.amount)}</b><span class="chev">›</span></button>` : html`<div><small>金額の大きい支出</small><b>—</b></div>`}
     </div></div>`;
 }
 export function WeekReviews({ s, list, conf, at, onAt }) {
   const keys = weeksIn(s.start, s.end < today() ? s.end : today()).filter((d) => d <= today());
   if (!keys.length || s.start > today()) return null;
   const i = at == null || at >= keys.length ? keys.length - 1 : at;
-  return html`<h4 class="grp">週のふりかえり</h4><${Carousel} keys=${keys} at=${i} onAt=${onAt} label="週" count=${`${+s.key.slice(5)}月の ${keys.length}週中 ${i + 1}`} render=${(d) => html`<${WeekCard} d=${d} list=${list} conf=${conf} />`} />`;
+  return html`<h4 class="grp">週ごとの集計</h4><${Carousel} keys=${keys} at=${i} onAt=${onAt} label="週" count=${`${+s.key.slice(5)}月の ${keys.length}週中 ${i + 1}`} render=${(d) => html`<${WeekCard} d=${d} list=${list} conf=${conf} />`} />`;
 }
 
-// ---- レビュー履歴: 週と月のふりかえりを、今ある記録から月ごとに
+// ---- レビュー履歴: 週と月の集計を、今ある記録から月ごとに
 export function ReviewsPage() {
   const app = useApp();
   const conf = getConf();
@@ -142,10 +143,10 @@ export function ReviewsPage() {
         <div class="wc-l"><div><small>収支</small><b class=${'num ' + (s.in - s.out >= 0 ? 'in' : 'out')}>${yen(s.in - s.out, true)}</b></div>
           <div><small>${isCur ? '先月の合計' : '前の月'}より</small><b class="num">${p.out ? `${diff > 0 ? '+' : diff < 0 ? '−' : '±'}${yen(Math.abs(diff))}` : '—'}</b></div>
           ${conf.budget > 0 && html`<div><small>今の予算 ${yen(conf.budget)} と比べて</small><b class=${'num' + (s.out > conf.budget ? ' warn-t' : '')}>${s.out > conf.budget ? `${yen(s.out - conf.budget)} 超過` : `あと ${yen(conf.budget - s.out)}`}</b></div>`}
-          <div><small>多かった分類</small><b>${s.byCat.slice(0, 2).map((c) => c.cat).join('・') || '—'}</b></div></div>
+          <div><small>支出が多かった分類</small><b>${s.byCat.slice(0, 2).map((c) => c.cat).join('・') || '—'}</b></div></div>
         ${weeksIn(s.start, s.end).filter((d) => d <= today()).reverse().map((d) => { const w = weekSum(list, d); return html`<button key=${d} class="row" onClick=${(e) => { mem.view = 'week'; mem.wk = d; app.go('report', 'in', e.currentTarget); }}><span class="rm"><span class="rt">${weekLabel(d)}</span><small>${w.byCat[0] ? `${w.byCat[0].cat} ${yen(w.byCat[0].amount)}・${w.outList.length}件` : '支出なし'}</small></span><b class="num">${yen(w.out)}</b><span class="chev">›</span></button>`; })}
         <button class="btn wide" onClick=${(e) => { mem.view = 'month'; mem.key = k; app.go('report', 'in', e.currentTarget); }}>${+k.slice(5)}月のレポートを開く</button></div>`}</${Acc}>`;
-    })}` : html`<${Empty} title="まだ記録がありません" body="記録がたまると、週と月のふりかえりがここに並びます。" />`}
+    })}` : html`<${Empty} title="まだ記録がありません" body="記録を入れると、週と月の集計がここに並びます。" />`}
     <div class="bottom-space"></div></div>`;
 }
 export const periodTitle = (start, end, conf) => {

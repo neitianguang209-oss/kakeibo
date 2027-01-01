@@ -107,14 +107,14 @@ function Bought({ lines }) {
     ${rows.slice(0, all ? rows.length : 12).map((r) => html`<div key=${r.k}>
       <button class="bt-line" aria-expanded=${r.l.length > 1 ? open === r.k : null} onClick=${() => (r.l.length > 1 ? setOpen(open === r.k ? null : r.k) : app.open('detail', r.l[0].t.id))}>
         <span class="bt-n">${r.n}<small>${r.l.length > 1 ? `${r.l.length}回・最近は ${where(r.l[0])}` : where(r.l[0])}${r.q > r.l.length ? `・${r.q}個` : ''}</small></span>
-        <b class="num">${yen(r.a)}</b><span class="chev">${r.l.length > 1 ? (open === r.k ? '⌃' : '⌄') : '›'}</span></button>
+        <b class="num">${yen(r.a)}</b>${r.l.length > 1 ? html`<${Chev} open=${open === r.k} />` : html`<span class="chev">›</span>`}</button>
       ${open === r.k && r.l.map((l, i) => html`<button key=${i} class="bt-line deep" onClick=${() => app.open('detail', l.t.id)}><span class="bt-n">${where(l)}</span><b class="num">${yen(l.a)}</b><span class="chev">›</span></button>`)}
     </div>`)}
-    ${rows.length > 12 && !all && html`<button class="text-btn" onClick=${() => setAll(true)}>ほか${rows.length - 12}件も見る</button>`}
+    ${rows.length > 12 && !all && html`<button class="text-btn" onClick=${() => setAll(true)}>あと${rows.length - 12}件を表示</button>`}
   </div>`;
 }
 
-// ---- カテゴリの中身: 小分類 › 明細(買ったもの)。開いた場所は覚えておく。onZoom: その小分類へ寄る
+// ---- カテゴリの中身: 小分類 › 明細(買ったもの)。開いた場所は覚えておく。onZoom: その小分類の画面へ
 export const genreId = (mode, cat, k) => `g:${mode}:${cat}:${k}`;
 export function GenreRows({ rows, total, prev, mode, cat, onZoom }) {
   return html`<div class="genre-rows">${rows.map((r, i) => html`<${GenreRow} key=${r.k} r=${r} i=${i} total=${total} before=${prev?.find((x) => x.k === r.k)?.a || 0} id=${genreId(mode, cat, r.k)} onZoom=${onZoom} />`)}</div>`;
@@ -126,7 +126,7 @@ function GenreRow({ r, i, total, before, id, onZoom }) {
       <i class="g-dot" style=${{ background: genreColor(r.k, i) }}></i>
       <span class="rm"><span class="rt">${r.k}</span><small>${r.n}件${before > 0 ? `・前の月 ${yen(before)}` : ''}</small><span class="share"><i style=${{ width: `${(r.a / (total || 1)) * 100}%`, background: genreColor(r.k, i) }}></i></span></span>
       <span class="rv"><b class="num">${yen(r.a)}</b><em class="num">${((r.a / (total || 1)) * 100).toFixed(1)}%</em></span><${Chev} open=${on} /></button>
-    <${Fold} open=${on}>${() => html`<${React.Fragment}><${Bought} lines=${r.lines} />${onZoom && html`<button class="text-btn zoom-btn" onClick=${(e) => onZoom(r.k, e.currentTarget)}>${r.k}をくわしく見る ›</button>`}</${React.Fragment}>`}</${Fold}>
+    <${Fold} open=${on}>${() => html`<${React.Fragment}><${Bought} lines=${r.lines} />${onZoom && html`<button class="row in-row deep-in" onClick=${(e) => onZoom(r.k, e.currentTarget)}><span class="rm">${r.k}の推移と記録</span><span class="chev">›</span></button>`}</${React.Fragment}>`}</${Fold}>
   </div>`;
 }
 
@@ -147,12 +147,12 @@ export function GroupSheet({ cat, mode = 'out', onClose }) {
   const pick = (k, to) => { if (to === '+') { setTyping(k); setV(''); } else { setTyping(null); put(k, to); } };
   const done = (k) => { const n = v.trim().slice(0, 16); if (n) put(k, n); setTyping(null); };
   return html`<${Sheet} title=${`${cat}の分け方`} onClose=${onClose} full>
-    <p class="muted small">細かすぎるジャンルを1つにまとめたり、名前を変えたりできます。変わるのはレポートの見え方だけで、記録はそのままです。</p>
+    <p class="muted small">変わるのはレポートの見え方だけで、記録はそのままです。</p>
     ${bases.length ? html`<div class="sec flush">${bases.map((b) => html`<div key=${b.k}>
       <label class="row"><span class="rm"><span class="rt">${b.k}</span><small>これまで ${yen(b.a)}</small></span>
         <select value=${typing === b.k ? '+' : map[`${cat}/${b.k}`] || ''} onChange=${(e) => pick(b.k, e.target.value)} aria-label=${`${b.k}のまとめ先`}>
           <option value="">そのまま</option>${names.filter((n) => n !== b.k).map((n) => html`<option key=${n} value=${n}>${n}</option>`)}<option value="+">新しい名前…</option></select></label>
-      ${typing === b.k && html`<div class="inline gm-in"><input value=${v} autoFocus maxLength="16" placeholder="例: 自炊" onChange=${(e) => setV(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && done(b.k)} /><button class="btn small primary" onClick=${() => done(b.k)}>決める</button></div>`}
+      ${typing === b.k && html`<div class="inline gm-in"><input value=${v} autoFocus maxLength="16" placeholder="例: 自炊" onChange=${(e) => setV(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && done(b.k)} /><button class="btn small primary" onClick=${() => done(b.k)}>この名前にする</button></div>`}
     </div>`)}</div>` : html`<${Empty} title="まだジャンルがありません" />`}
   </${Sheet}>`;
 }

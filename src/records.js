@@ -29,17 +29,13 @@ export function YearPill({ year, onChange }) {
     <button class="mp-b" onClick=${() => onChange(year + 1)} aria-label="次の年">›</button>
   </div>`;
 }
-// どの画面でも同じ形の「今月の合計」: 支出・収入・投資、その下に収支(収入−支出)
-export const totalTitle = (key, startDay = 1) => (key === periodKeyOf(today(), startDay) ? '今月の合計' : `${+key.slice(5)}月の合計`);
+// どの画面でも同じ形の合計: 支出をいちばん大きく、その下に収入・投資・収支(収入−支出)を小さく1行
+export const totalTitle = (key, startDay = 1) => (key === periodKeyOf(today(), startDay) ? '今月の支出' : `${+key.slice(5)}月の支出`);
 export function Totals({ title, s, compact, onClick, children }) {
   const net = s.in - s.out;
   const body = html`<${React.Fragment}>
-    <span class="tt-h"><span>${title}</span><span class="tt-net">収支<b class=${'num ' + (net >= 0 ? 'in' : 'out')}>${yen(net, true)}</b>${onClick && html`<span class="chev">›</span>`}</span></span>
-    <span class="tt-3">
-      <span><small>支出</small><b class="num out">${yen(s.out)}</b></span>
-      <span><small>収入</small><b class="num in">${yen(s.in)}</b></span>
-      <span><small>投資</small><b class="num inv">${yen(s.inv)}</b></span>
-    </span>
+    <span class="tt-h"><span>${title}</span><b class="num out">${yen(s.out)}</b>${onClick && html`<span class="chev">›</span>`}</span>
+    <span class="tt-s"><span>収入 <b class="num in">${yen(s.in)}</b></span><span>投資 <b class="num inv">${yen(s.inv)}</b></span><span>収支 <b class=${'num ' + (net >= 0 ? 'in' : 'out')}>${yen(net, true)}</b></span></span>
     ${children}
   </${React.Fragment}>`;
   const cls = 'totals' + (compact ? ' compact' : '');
@@ -57,7 +53,7 @@ function DayBlock({ d, l, conf, picked, hl }) {
 }
 function DayList({ list, conf, picked, hl }) {
   const days = [...groupBy(list, (t) => t.date)];
-  return html`${days.length > 1 && html`<div class="tools in-list"><span class="muted-s">${list.length}件</span><${AllToggle} ids=${days.map(([d]) => dayId(d))} def /></div>`}
+  return html`${days.length > 1 && html`<div class="tools in-list"><span class="muted-s">${hl == null ? `${list.length}件` : ''}</span><${AllToggle} ids=${days.map(([d]) => dayId(d))} def /></div>`}
     ${days.map(([d, l]) => html`<${DayBlock} key=${d} d=${d} l=${l} conf=${conf} picked=${picked} hl=${hl} />`)}`;
 }
 function PeriodRow({ label, sub, inc, out, onClick, open }) {
@@ -136,11 +132,10 @@ export function Records() {
   const months = view === 'month' ? Array.from({ length: 12 }, (_, i) => sumOf(`${year}-${String(i + 1).padStart(2, '0')}`, conf)) : [];
 
   const budget = conf.budget || 0;
-  const left = budget - s.out;
 
   return html`<div class="page records">
-    <${Bar} right=${html`<button class="icon-btn" onClick=${() => setSearchOn(!searchOn)} aria-label=${searchOn ? 'さがすのをやめる' : 'さがす'}><${Icon} k=${searchOn ? 'close' : 'search'} size="20" />${!searchOn && active.some(Boolean) && html`<i class="dot-on"></i>`}</button>`}>
-      ${searchOn ? html`<h1>さがす</h1>` : html`<${Seg} label="見方" value=${view} onChange=${(v) => { setView(v); setYear(+key.slice(0, 4)); }} options=${[{ v: 'cal', label: 'カレンダー' }, { v: 'week', label: '週' }, { v: 'month', label: '月' }]} />`}</${Bar}>
+    <${Bar} right=${html`<button class="icon-btn" onClick=${() => setSearchOn(!searchOn)} aria-label=${searchOn ? '検索を閉じる' : '検索する'}><${Icon} k=${searchOn ? 'close' : 'search'} size="20" />${!searchOn && active.some(Boolean) && html`<i class="dot-on"></i>`}</button>`}>
+      ${searchOn ? html`<h1>検索</h1>` : html`<${Seg} label="見方" value=${view} onChange=${(v) => { setView(v); setYear(+key.slice(0, 4)); }} options=${[{ v: 'cal', label: 'カレンダー' }, { v: 'week', label: '週' }, { v: 'month', label: '月' }]} />`}</${Bar}>
     ${searchOn && html`<div class="search"><input type="search" autoFocus=${!searching} placeholder="内容・お店・タグ・品名・金額" value=${q} onChange=${(e) => setQ(e.target.value)} aria-label="ことばでさがす" /></div>
       <${FilterBar} active=${active} onClear=${() => setFl({ cat: '', sub: '', store: '', pay: '' })}>
         <${Pick} label="分類" value=${fl.cat} options=${opts.cats} onChange=${(v) => setFl({ cat: v, sub: '' })} />
@@ -151,15 +146,15 @@ export function Records() {
       </${FilterBar}>`}
     ${searchOn ? html`
       ${searching ? html`<div class="found-sum">${found.length}件・支出 ${yen(sum(found.filter((t) => t.type === 'out'), (t) => t.amount))}</div>
-        ${found.length ? html`<div class="dlist">${fl.by === 'new' || fl.by === 'old' ? html`<${DayList} list=${found.slice(0, 300)} conf=${conf} hl=${q.trim()} />` : html`<div class="day-group">${found.slice(0, 300).map((t) => html`<${TxRow} key=${t.id} t=${t} conf=${conf} hl=${q.trim()} dated />`)}</div>`}</div>` : html`<${Empty} title="合う記録はありません" body="言葉を短くするか、しぼり込みを外してみてください。"><button class="btn" onClick=${() => { setQ(''); setFl({ cat: '', sub: '', store: '', pay: '' }); }}>すべて外す</button></${Empty}>`}
+        ${found.length ? html`<div class="dlist">${fl.by === 'new' || fl.by === 'old' ? html`<${DayList} list=${found.slice(0, 300)} conf=${conf} hl=${q.trim()} />` : html`<div class="day-group">${found.slice(0, 300).map((t) => html`<${TxRow} key=${t.id} t=${t} conf=${conf} hl=${q.trim()} dated />`)}</div>`}</div>` : html`<${Empty} title="合う記録はありません" body="言葉を短くするか、しぼり込みを外すと見つかることがあります。"><button class="btn" onClick=${() => { setQ(''); setFl({ cat: '', sub: '', store: '', pay: '' }); }}>条件をすべて外す</button></${Empty}>`}
         ${found.length > 300 && html`<p class="fine center">はじめの300件を出しています。条件を足すとしぼれます。</p>`}` : html`<${Empty} title="言葉・分類・お店・払い方でさがせます" />`}`
     : view === 'month' ? html`
       <${YearPill} year=${year} onChange=${setYear} />
-      <${Totals} title=${`${year}年の合計`} s=${{ in: sum(months, (m) => m.in), out: sum(months, (m) => m.out), inv: sum(months, (m) => m.inv) }} />
+      <${Totals} title=${`${year}年の支出`} s=${{ in: sum(months, (m) => m.in), out: sum(months, (m) => m.out), inv: sum(months, (m) => m.inv) }} />
       <div class="sec flush">${months.filter((m) => m.in || m.out).reverse().map((m) => html`<${PeriodRow} key=${m.key} label=${`${+m.key.slice(5)}月`} sub=${`収支 ${yen(m.in - m.out, true)}${m.inv ? `・投資 ${yen(m.inv)}` : ''}`} inc=${m.in} out=${m.out} onClick=${(e) => { memory.view = 'cal'; transition('in', () => { setKey(m.key); setViewS('cal'); window.scrollTo(0, 0); }, e.currentTarget); }} />`)}</div>
       ${!months.some((m) => m.in || m.out) && html`<${Empty} title="この年の記録はありません" />`}`
     : html`
-      <${Track} of=${head}><span>${totalTitle(s.key, conf.startDay)} 支出 <b class="num">${yen(s.out)}</b></span>${budget > 0 && html`<${BudgetLeft} k=${key} out=${s.out} budget=${budget} />`}</${Track}>
+      <${Track} of=${head}><span>${totalTitle(s.key, conf.startDay)} <b class="num">${yen(s.out)}</b></span>${budget > 0 && html`<${BudgetLeft} k=${key} out=${s.out} budget=${budget} />`}</${Track}>
       <div ref=${head}><${PeriodCards} keys=${keys} k=${key} onKey=${setKey} conf=${conf} list=${list} /></div>
       <div class="pan-body">
       ${view === 'cal' && html`<div class="cal">
@@ -179,7 +174,6 @@ export function Records() {
           ${Array.from({ length: (7 - ((lead + days.length) % 7)) % 7 }, (_, i) => html`<span key=${'e' + i} class="cd blank"></span>`)}
         </div>
       </div>`}
-      ${budget > 0 && html`<button class=${'strip' + (left < 0 ? ' warn' : '')} onClick=${(e) => app.go('budget', 'in', e.currentTarget)}><span>${left >= 0 ? (isCur ? '今月あと使える' : '予算の残り') : '予算を超えた額'}<b class="num">${yen(Math.abs(left))}</b></span><span class="chev">›</span></button>`}
       ${todo.length > 0 && html`<button class="strip warn" onClick=${() => (todo[0].tx ? app.edit(S.getOne(todo[0].tx)) : app.go(todo[0].go || 'recs'))}><span>確認してほしいこと ${todo.length}件</span><span class="chev">›</span></button>`}
       ${view === 'week' ? html`<div class="sec flush">${weeks.map((w, i) => {
         const l = s.list.filter((t) => t.date >= w[0] && t.date <= w[w.length - 1]);
@@ -189,10 +183,10 @@ export function Records() {
           ${open && html`<div class="period-body"><${DayList} list=${l} conf=${conf} /></div>`}</div>`;
       })}</div>`
       : html`
-        ${sel && html`<div class="sel-bar"><b>${mdw(sel)}</b><span>${byDay.get(sel) ? `支出 ${yen(outOf(sel))}` : '記録なし'}</span><button class="btn small" onClick=${() => app.edit(null, { date: sel })}>＋ この日に記録</button></div>`}
+        ${sel && html`<div class="sel-bar"><b>${mdw(sel)}</b><span>${byDay.get(sel) ? `支出 ${yen(outOf(sel))}` : '記録なし'}</span><button class="btn small" onClick=${() => app.edit(null, { date: sel })}>＋ この日の記録を追加</button></div>`}
         ${sel && (upBy.get(sel) || []).map((u, i) => html`<div key=${i} class="row plan"><span class="rm"><span class="rt">${u.rec?.name || u.plan?.name + ' 積立'}</span><small>支払いの予定</small></span><b class="num">${yen(u.amount)}</b></div>`)}
         <div class="dlist" ref=${dlistRef}><${DayList} list=${s.list} conf=${conf} picked=${sel} /></div>
-        ${!s.list.length && html`<${Empty} title="この月の記録はまだありません"><button class="btn" onClick=${() => app.edit(null, { date: sel || (isCur ? t0 : s.start) })}>記録する</button></${Empty}>`}`}
+        ${!s.list.length && html`<${Empty} title="この月の記録はまだありません"><button class="btn" onClick=${() => app.edit(null, { date: sel || (isCur ? t0 : s.start) })}>記録を追加</button></${Empty}>`}`}
       </div>`}
     <div class="bottom-space"></div>
   </div>`;

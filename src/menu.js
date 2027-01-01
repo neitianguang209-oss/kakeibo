@@ -39,16 +39,16 @@ export function Menu({ onClose, page }) {
       ['予算', go('budget'), conf.budget ? (left >= 0 ? `あと ${yen(left)}` : `${yen(-left)} 超過`) : '未設定', 'budget', left < 0 && conf.budget > 0],
       ['貯める目標', open('goal'), conf.goal?.amount ? yen(conf.goal.amount) : '未設定'],
     ]],
-    ['ふりかえり', [
+    ['集計', [
       ['レビュー履歴(週・月)', go('reviews'), '', 'reviews'],
       ['月ごとの推移', go('trend'), '', 'trend'],
-      ['お金の使い方のくせ', go('habits'), '', 'habits'],
+      ['支出の傾向', go('habits'), '', 'habits'],
       [`${+next.key.slice(5)}月の見通し`, go('forecast'), next.fixedOut + next.variable ? yen(next.fixedOut + next.variable) : '', 'forecast'],
     ]],
-    ['整える', [
-      ['ジャンルを振り分ける', go('sort'), noSub ? `${noSub}件` : 'なし', 'sort'],
-      ['カテゴリを足す・隠す', open('cats'), ''],
-      ['ジャンルとタグ', open('genre'), ''],
+    ['カテゴリとジャンルの設定', [
+      ['ジャンルを振り分ける', go('sort'), noSub ? `${noSub}件` : '', 'sort'],
+      ['カテゴリの追加・非表示', open('cats'), ''],
+      ['ジャンルとタグの候補', open('genre'), ''],
     ]],
     ['アプリ', [['設定', go('settings'), '', 'settings']]],
   ];

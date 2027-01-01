@@ -1,6 +1,6 @@
 // 設定・固定費とサブスク(自動で記録)
 import React, { useState, useMemo } from 'react';
-import { html, useApp, Sheet, Seg, Field, NumInput, Empty, PageHead, useDirty, useDraft } from './ui.js';
+import { html, useApp, Sheet, Seg, Field, NumInput, Empty, PageHead, useDirty, useDraft, SumRow } from './ui.js';
 import { Acc, AllToggle, Radios } from './parts.js';
 import { PlanForecast } from './assets.js';
 import { Icon, CatIcon } from './icons.js';
@@ -9,7 +9,7 @@ import { txs, getConf, monthlyOf, cashAt, upcoming, summary, planNow, planAhead 
 import * as S from './store.js';
 import { getKey, setKey, lsSet, lsGet } from './api.js';
 
-export const VERSION = '4.0.0';
+export const VERSION = '4.1.0';
 
 // 明るさ: 端末に合わせる / ライト / ダーク(この端末だけの設定)
 export function applyTheme(t) {
@@ -100,15 +100,15 @@ export function Settings() {
   const goal = conf.goal;
   return html`<div class="page settings">
     <${PageHead} title="設定" />
-    <div class="tools"><span class="muted-s">押すと中身が開きます</span><${AllToggle} ids=${ACC} /></div>
+    <div class="tools end"><${AllToggle} ids=${ACC} /></div>
     <${Acc} id="set:money" head="家計の管理" note=${`月の始まり ${conf.startDay}日`}>
     <div class="sec flush">
       <button class="row" onClick=${() => app.go('budget')}><span class="rm"><span class="rt">予算</span><small>${conf.budget ? yen(conf.budget) + (Object.keys(conf.catBudgets || {}).length ? `・カテゴリ別 ${Object.keys(conf.catBudgets).length}つ` : '') : '未設定'}</small></span><span class="chev">›</span></button>
       <button class="row" onClick=${() => app.go('recs')}><span class="rm"><span class="rt">固定費・サブスク・給料</span><small>${S.all('rec').filter((r) => r.active !== false).length}件・毎回自動で記録</small></span><span class="chev">›</span></button>
-      <button class="row" onClick=${() => app.go('items')}><span class="rm"><span class="rt">買ったものをさがす</span></span><span class="chev">›</span></button>
-      <button class="row" onClick=${() => app.open('cats')}><span class="rm"><span class="rt">カテゴリを足す・隠す</span></span><span class="chev">›</span></button>
-      <button class="row" onClick=${() => app.open('genre')}><span class="rm"><span class="rt">ジャンルとタグを整える</span><small>例: 趣味 → 読書 → 小説</small></span><span class="chev">›</span></button>
-      <button class="row" onClick=${() => app.go('sort')}><span class="rm"><span class="rt">ジャンルを振り分ける</span><small>ジャンルが付いていない記録にまとめて付ける</small></span><span class="chev">›</span></button>
+      <button class="row" onClick=${() => app.go('items')}><span class="rm"><span class="rt">買ったものを探す</span></span><span class="chev">›</span></button>
+      <button class="row" onClick=${() => app.open('cats')}><span class="rm"><span class="rt">カテゴリの追加・非表示</span></span><span class="chev">›</span></button>
+      <button class="row" onClick=${() => app.open('genre')}><span class="rm"><span class="rt">ジャンルとタグの候補</span></span><span class="chev">›</span></button>
+      <button class="row" onClick=${() => app.go('sort')}><span class="rm"><span class="rt">ジャンルを振り分ける</span><small>ジャンルのない記録が対象</small></span><span class="chev">›</span></button>
       <label class="row"><span class="rm"><span class="rt">月の始まり</span><small>給料日にすると、給料日から1か月</small></span>
         <select value=${conf.startDay} onChange=${(e) => S.setConf({ startDay: +e.target.value })}>${Array.from({ length: 28 }, (_, i) => html`<option key=${i} value=${i + 1}>${i + 1}日から</option>`)}</select></label>
       <button class="row" onClick=${() => app.open('cash')}><span class="rm"><span class="rt">手元のお金</span><small>${cash == null ? '未設定(総資産に入れるなら設定)' : yen(cash)}</small></span><span class="chev">›</span></button>
@@ -117,7 +117,7 @@ export function Settings() {
     <${Acc} id="set:input" head="入力" note=${conf.catSort === 'fixed' ? 'いつも同じ順' : 'よく使う順'}>
     <div class="sec flush">
       <label class="row"><span class="rm"><span class="rt">カテゴリを押したらテンキーを出す</span><small>金額がまだ0円のときだけ</small></span><input type="checkbox" class="sw" checked=${conf.autoPad !== false} onChange=${(e) => S.setConf({ autoPad: e.target.checked })} /></label>
-      <label class="row"><span class="rm"><span class="rt">カテゴリの並び</span><small>いつも同じ順にすると、押す場所が変わらない</small></span>
+      <label class="row"><span class="rm"><span class="rt">カテゴリの並び</span></span>
         <select value=${conf.catSort === 'fixed' ? 'fixed' : 'usage'} onChange=${(e) => S.setConf({ catSort: e.target.value })}><option value="usage">よく使う順</option><option value="fixed">いつも同じ順</option></select></label>
     </div></${Acc}>
     <${Acc} id="set:look" head="見た目" note=${THEMES.find((t) => t.v === theme)?.label}>
@@ -130,10 +130,10 @@ export function Settings() {
       <${ColorRow} label="収入" value=${colors.in} base="#df4d22" list=${SWATCHES.in} onPick=${(v) => pickColor('in', v)} />
       <${ColorRow} label="支出" value=${colors.out} base="#1586cc" list=${SWATCHES.out} onPick=${(v) => pickColor('out', v)} />
     </section></${Acc}>
-    <${Acc} id="set:sync" def=${!getKey() || st.state === 'err'} head="同期" note=${!getKey() ? '合言葉がまだです' : st.state === 'err' ? 'できていません' : 'できています'}>
+    <${Acc} id="set:sync" def=${!getKey() || st.state === 'err'} head="同期" note=${!getKey() ? '合言葉が未入力' : st.state === 'err' ? '同期できていません' : ''}>
     <section class="card">
       ${getKey()
-        ? html`<div class="row"><span class="rm">スマホとパソコンで同じ記録<small>${st.state === 'err' ? st.msg : st.last ? '最後に同期: ' + new Date(st.last).toLocaleString('ja-JP') : 'まだ'}</small></span><button class="btn small" onClick=${() => S.pull()}>今すぐ</button></div>
+        ? html`<div class="row"><span class="rm">スマホとパソコンの同期<small>${st.state === 'err' ? st.msg : st.last ? '最後に同期: ' + new Date(st.last).toLocaleString('ja-JP') : 'まだ'}</small></span><button class="btn small" onClick=${() => S.pull()}>今すぐ同期</button></div>
           <button class="text-btn" onClick=${saveKey}>合言葉を入れ直す</button>`
         : html`<p class="muted">どのアプリとも同じ合言葉を入れると、記録がクラウドに保存されて、スマホとパソコンで同じものが見られます。株価の取り寄せとレシートの読み取りにも必要です。</p>
           <div class="inline"><button class="btn small primary" onClick=${saveKey}>合言葉を入れる</button></div>`}
@@ -148,14 +148,13 @@ export function Settings() {
     <${Acc} id="set:help" head="使い方" note="">
     <section class="card">
       <div class="card-h"><h3>Claudeとの連携</h3></div>
-      <p class="muted">claude.ai のアプリにレシートや支払い画面のスクショを貼って「家計簿」と送ると、Claudeが読み取ってこのアプリに記録します(Claudeへの指示に家計簿のルールを入れてある場合)。記録には「Claude」の印がつきます。</p>
-      <p class="muted">入力画面の右上のカメラでも、その場でAIが読み取れます。</p>
+      <p class="muted">claude.ai にレシートや支払い画面の写真を貼り、「家計簿」と送ると記録されます。</p>
     </section>
     <section class="card">
       <div class="card-h"><h3>ホーム画面に置く</h3></div>
       <p class="muted">iPhone: Safari で開いて 共有 →「ホーム画面に追加」。Android: Chrome のメニュー →「ホーム画面に追加」。</p>
     </section></${Acc}>
-    <p class="fine center">家計簿 v${VERSION}・記録 ${S.all('tx').length}件</p>
+    <p class="fine center">家計簿 v${VERSION}</p>
     <div class="bottom-space"></div>
   </div>`;
 }
@@ -183,11 +182,11 @@ export function BudgetSheet({ onClose }) {
     close();
     app.toast('予算を保存しました');
   };
-  return html`<${Sheet} title="月の予算" onClose=${onClose} full dirty=${useDirty([b, cb])} foot=${(close) => html`<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
+  return html`<${Sheet} title="月の予算" onClose=${onClose} full dirty=${useDirty([b, cb])} foot=${(close) => html`${sumCat > 0 && html`<${SumRow} label="カテゴリごとの予算の合計" value=${yen(sumCat)} />`}<button class="btn primary wide" onClick=${() => save(close)}>予算を保存する</button>`}>
     <div class="form">
-      <${Field} label="1か月の支出の予算(固定費もふくむ)" hint=${avg.total ? `直近3か月の支出の平均は ${yen(avg.total)}` : '手取りから、残したい額と投資の額を引いた金額がおすすめ'}><${NumInput} value=${b} onChange=${setB} placeholder="例: 120000" suffix="円" /></${Field}>
+      <${Field} label="1か月の支出の予算(固定費もふくむ)" hint=${avg.total ? `直近3か月の支出の平均は ${yen(avg.total)}` : ''}><${NumInput} value=${b} onChange=${setB} placeholder="例: 120000" suffix="円" /></${Field}>
     </div>
-    <h4 class="sub-h">カテゴリごと(使いすぎやすいものだけでOK)${sumCat ? html` <small>合計 ${yen(sumCat)}</small>` : ''}</h4>
+    <h4 class="sub-h">カテゴリごとの予算(なくてもよい)</h4>
     ${cats.map((c) => html`<div key=${c.id} class="bud-row"><span><${CatIcon} id=${c.id} conf=${conf} size="20" /><span class="bud-n">${c.id}${avg.cat.get(c.id) > 0 && html`<small class="num">3か月平均 ${yen(avg.cat.get(c.id))}</small>`}</span></span><${NumInput} value=${cb[c.id] || ''} onChange=${(v) => setCb({ ...cb, [c.id]: v })} placeholder="—" suffix="円" /></div>`)}
   </${Sheet}>`;
 }
@@ -212,7 +211,7 @@ export function PurgeSheet({ onClose }) {
     setSaved(true);
   };
   const run = async (close) => {
-    if (!(await app.ask({ title: `${rows.length.toLocaleString('ja-JP')}件を完全に削除しますか?`, body: '元に戻せません。', ok: '完全に削除', danger: true }))) return;
+    if (!(await app.ask({ title: `${rows.length.toLocaleString('ja-JP')}件を完全に削除しますか?`, body: '元に戻せません。', ok: '完全に削除する', danger: true }))) return;
     setBusy(true);
     setErr('');
     try {
@@ -249,7 +248,7 @@ export function CatsSheet({ onClose }) {
     if (!name.trim()) return;
     S.setConf({ cats: [...mine.filter((c) => c.id !== name.trim()), { id: name.trim(), icon, type, g: type === 'in' ? 'in' : 'other' }] });
     setName('');
-    app.toast('カテゴリを足しました');
+    app.toast('カテゴリを追加しました');
   };
   const toggle = (id) => {
     const has = mine.find((c) => c.id === id);
@@ -257,10 +256,10 @@ export function CatsSheet({ onClose }) {
     else if (has) S.setConf({ cats: mine.map((c) => (c.id === id ? { ...c, hidden: !c.hidden } : c)) });
     else S.setConf({ cats: [...mine, { id, hidden: true }] });
   };
-  return html`<${Sheet} title="カテゴリ" onClose=${onClose} full dirty=${!!name.trim()}>
+  return html`<${Sheet} title="カテゴリの追加・非表示" onClose=${onClose} full dirty=${!!name.trim()}>
     <div class="inline"><input class="emoji-in" value=${icon} onChange=${(e) => setIcon([...e.target.value].slice(-1).join('') || '🔖')} aria-label="絵文字" /><input value=${name} onChange=${(e) => setName(e.target.value)} placeholder="新しいカテゴリ名(例: 推し活)" />
-      <select value=${type} onChange=${(e) => setType(e.target.value)}><option value="out">支出</option><option value="in">収入</option></select><button class="btn small primary" onClick=${add}>足す</button></div>
-    <p class="muted small">押すと入力画面に出す/隠すを切りかえます(記録は消えません)。</p>
+      <select value=${type} onChange=${(e) => setType(e.target.value)}><option value="out">支出</option><option value="in">収入</option></select><button class="btn small primary" onClick=${add}>カテゴリを追加</button></div>
+    <p class="muted small">押すと、入力画面での表示・非表示が切りかわります(記録は消えません)。</p>
     <div class="row-chips wrap">${[...catList('out', { cats: mine.filter((c) => !c.hidden) }), ...catList('in', { cats: mine.filter((c) => !c.hidden) }), ...[...hidden].map((id) => ({ id, icon: catInfo(id, conf).icon }))].filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i).map((c) => html`<button key=${c.id} class=${'chip' + (hidden.has(c.id) ? ' off' : ' on')} onClick=${() => toggle(c.id)}>${c.icon} ${c.id}</button>`)}</div>
   </${Sheet}>`;
 }
@@ -302,9 +301,9 @@ export function PlansPage() {
         <p class="muted small">${[p.acct, p.pay].filter(Boolean).join('・')}</p>
         ${nx && html`<div class="totalbox plan-next"><div class="label">次の積立 ${md(nx.date)}</div><div class="num hero-num">${yen(nx.amount)}</div></div>`}
         <${PlanForecast} plan=${p} year=${y} />
-        <div class="row-btns"><button class="btn primary" onClick=${() => app.open('plan', p)}>予定を変える</button><button class="btn" onClick=${(e) => app.go('stock/' + encodeURIComponent(p.symbol), 'in', e.currentTarget)}>積立の歩みを見る</button></div></section>`;
+        <div class="row-btns"><button class="btn primary" onClick=${() => app.open('plan', p)}>積立の予定を変える</button><button class="btn" onClick=${(e) => app.go('stock/' + encodeURIComponent(p.symbol), 'in', e.currentTarget)}>積立の推移を開く</button></div></section>`;
     })}
-    ${!act.length && html`<${Empty} title="積立はまだ登録されていません" body="毎月の金額と積立日を入れておくと、予定が並び、口数と評価額も計算します。"><button class="btn primary" onClick=${() => app.open('plan')}>積立を登録する</button></${Empty}>`}
+    ${!act.length && html`<${Empty} title="積立はまだ登録されていません"><button class="btn primary" onClick=${() => app.open('plan')}>積立を登録する</button></${Empty}>`}
     ${off.length > 0 && html`<${Acc} id="plan:off" head=${`止めた積立 ${off.length}件`} note=""><div class="sec flush">${off.map((p) => html`<${PlanLine} key=${p.id} p=${p} />`)}</div></${Acc}>`}
     <div class="bottom-space"></div></div>`;
 }
@@ -321,26 +320,26 @@ export function Recs() {
   const up = upcoming(31);
   const row = (r) => html`<button key=${r.id} class=${'row' + (r.active === false ? ' off' : '')} onClick=${() => app.open('rec', r)}>
     <span class="ri"><${CatIcon} id=${r.cat} conf=${conf} /></span>
-    <span class="rm">${r.name}${r.variable && html`<em class="tag">金額は毎回ちがう</em>`}${r.active === false && html`<em class="tag">止めた</em>`}
-      <small>${(+r.every || 1) === 12 ? `毎年${+String(r.start || '').slice(5) || ''}月` : (+r.every || 1) === 2 ? '2か月ごと' : '毎月'}${r.day === 'end' ? '末' : r.day + '日'}・${r.cat}${(() => { const u = up.find((x) => x.rec?.id === r.id); return u ? `・次は${+u.date.slice(5, 7)}/${+u.date.slice(8)}` : ''; })()}</small></span>
-    <span class="rv"><b class=${'num ' + (r.type === 'in' ? 'in' : '')}>${yen(r.amount)}</b>${(+r.every || 1) > 1 && html`<small>月 ${yen(monthlyOf(r))}</small>`}</span></button>`;
+    <span class="rm"><span class="rt">${r.name}</span>
+      <small>${(+r.every || 1) === 12 ? `毎年${+String(r.start || '').slice(5) || ''}月` : (+r.every || 1) === 2 ? '2か月ごと' : '毎月'}${r.day === 'end' ? '末' : r.day + '日'}${(() => { const u = up.find((x) => x.rec?.id === r.id); return u ? `・次は${+u.date.slice(5, 7)}/${+u.date.slice(8)}` : ''; })()}${r.variable ? '・金額は変動' : ''}・${r.cat}</small></span>
+    <span class="rv"><b class=${'num ' + (r.type === 'in' ? 'in' : '')}>${yen(r.amount)}</b>${(+r.every || 1) > 1 && html`<small>月 ${yen(monthlyOf(r))}</small>`}</span><span class="chev">›</span></button>`;
   return html`<div class="page recs">
-    <${PageHead} title="固定費・サブスク" right=${html`<button class="icon-btn" onClick=${() => app.open('rec')} aria-label="追加"><${Icon} k="plus" /></button>`} />
+    <${PageHead} title="固定費・サブスク" right=${html`<button class="icon-btn" onClick=${() => app.open('rec')} aria-label="固定費を追加"><${Icon} k="plus" /></button>`} />
     <section class="card hero small">
-      <div class="label">毎月かならず出ていくお金</div>
+      <div class="label">固定費の合計(1か月あたり)</div>
       <div class="num hero-num">${yen(m)}</div>
       <div class="sub">年にすると <b class="num">${yen(m * 12)}</b>・登録した日に自動で記録します</div>
     </section>
-    <div class="tools"><span class="muted-s">押すと中身が開きます</span><${AllToggle} ids=${['rec:out', 'rec:in', 'rec:plan', 'rec:off']} def=${true} /></div>
+    <div class="tools end"><${AllToggle} ids=${['rec:out', 'rec:in', 'rec:plan', 'rec:off']} def=${true} /></div>
     <${Acc} id="rec:out" def head=${`支出 ${act.length}件`} note=${`月 ${yen(m)}`}><div class="sec flush">
-      ${act.length ? act.map(row) : html`<${Empty} title="まだ登録がありません" body="ボイトレ・家賃・スマホ代・サブスクなど、毎月決まって払うものを入れておくと、その日に自動で家計簿に入ります。水道代のように金額が変わるものは、仮の金額で入って「確認してほしいこと」に出ます。"><button class="btn primary" onClick=${() => app.open('rec')}>登録する</button></${Empty}>`}</div></${Acc}>
+      ${act.length ? act.map(row) : html`<${Empty} title="まだ登録がありません" body="登録すると、支払い日に自動で記録します。金額が変わるものは、仮の金額で入り「未確定」が付きます。"><button class="btn primary" onClick=${() => app.open('rec')}>固定費を登録する</button></${Empty}>`}</div></${Acc}>
     <${Acc} id="rec:in" def head=${`収入 ${ins.length}件`} note=${ins.length ? `月 ${yen(sum(ins, monthlyOf))}` : ''}><div class="sec flush">
-      ${ins.length ? ins.map(row) : html`<p class="muted pad">給料日を登録すると、給料日に「金額を確認」として入ります。</p>`}</div></${Acc}>
+      ${ins.length ? ins.map(row) : html`<p class="muted pad">まだ登録がありません</p>`}</div></${Acc}>
     <${Acc} id="rec:plan" def head=${`積立 ${plans.length}件`} note=${plans.length ? `月 ${yen(sum(plans, (p) => planNow(p).amount))}` : ''}><div class="sec flush">
-      ${plans.map((p) => html`<${PlanLine} key=${p.id} p=${p} />`)}<button class="row" onClick=${() => app.go('plans')}><span class="rm">積立予定をくわしく見る</span><span class="chev">›</span></button></div></${Acc}>
+      ${plans.map((p) => html`<${PlanLine} key=${p.id} p=${p} />`)}<button class="row" onClick=${() => app.go('plans')}><span class="rm">積立予定</span><span class="chev">›</span></button></div></${Acc}>
     ${offs.length > 0 && html`<${Acc} id="rec:off" def=${false} head=${`止めたもの ${offs.length}件`} note=""><div class="sec flush">${offs.map(row)}</div></${Acc}>`}
     <section class="card">
-      <div class="card-h"><h3>よくあるものから追加</h3></div>
+      <div class="card-h"><h3>固定費の候補</h3></div>
       <div class="row-chips wrap">${PRESETS.filter((p) => !recs.some((r) => r.name === p.name)).map((p) => html`<button key=${p.name} class="chip" onClick=${() => app.open('rec', { ...p, preset: true })}>${p.name}</button>`)}</div>
     </section>
     <div class="bottom-space"></div>
@@ -356,6 +355,7 @@ export function RecSheet({ rec, onClose }) {
   const dirty = useDirty(f);
   const draft = useDraft('rec:' + (rec?.id || rec?.name || 'new'), dirty, f, setF);
   const cats = catList(f.type, conf);
+  const word = f.type === 'in' ? '定期の収入' : '固定費';
   const save = async (close) => {
     if (!f.name.trim()) return app.toast('名前を入れてください');
     if (!+f.amount && !f.variable) return app.toast('金額を入れてください');
@@ -369,13 +369,13 @@ export function RecSheet({ rec, onClose }) {
     app.toast(editing ? '直しました' : n ? `登録しました(今月の分 ${n}件を記録)` : '登録しました');
   };
   const del = async (close) => {
-    if (!(await app.ask({ title: `「${rec.name}」を消しますか?`, body: '記録済みの分は残ります。解約しただけなら「もう払っていない」を選んでください。', ok: '消す', danger: true }))) return;
+    if (!(await app.ask({ title: `「${rec.name}」を消しますか?`, body: '記録済みの分は残ります。解約しただけなら「もう払っていない」を選んでください。', ok: `${word}を消す`, danger: true }))) return;
     await S.remove(rec.id);
     close();
     app.toast('消しました(記録済みの分は残ります)', () => S.restore(rec.id));
   };
-  return html`<${Sheet} title=${editing ? '定期の支払いを直す' : '定期の支払いを登録'} onClose=${onClose} full dirty=${dirty} onDiscard=${draft.clear}
-    foot=${(close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
+  return html`<${Sheet} title=${editing ? `${word}を直す` : `${word}を登録`} onClose=${onClose} full dirty=${dirty} onDiscard=${draft.clear}
+    foot=${(close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>${word}を消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>${word}を保存する</button>`}>
     <div class="form">
       <div class="field"><span>種類</span><${Radios} label="種類" value=${f.type} onChange=${(v) => v !== f.type && setF({ ...f, type: v, cat: v === 'in' ? '給料' : 'サブスク' })} options=${[{ v: 'out', label: '支出' }, { v: 'in', label: '収入' }]} /></div>
       <${Field} label="名前"><input value=${f.name} onChange=${(e) => set('name', e.target.value)} placeholder="例: ボイトレ" /></${Field}>

@@ -136,7 +136,7 @@ export function SortPage({ initialCat }) {
   };
   return html`<div class="page sortpage">
     <${PageHead} title="ジャンルを振り分ける" />
-    <p class="muted">ジャンルが付いていない記録に、まとめて付けます。<b>案</b>は前と同じ内容・ことばから自動で入れたもの。押して変えられます。下の「保存」を押すまで、記録は変わりません。</p>
+    <p class="muted">点線の<b>案</b>は、前と同じ内容・ことばから自動で入れたものです。保存を押すまで、記録は変わりません。</p>
     <div class="row-chips">
       <button class=${'chip small' + (onlyEmpty ? ' on' : '')} onClick=${() => setOnlyEmpty(true)}>ジャンルなし</button>
       <button class=${'chip small' + (!onlyEmpty ? ' on' : '')} onClick=${() => setOnlyEmpty(false)}>タグもなし</button>
@@ -145,7 +145,7 @@ export function SortPage({ initialCat }) {
       <div class="row-chips">${cats.map((c) => html`<button key=${c} class=${'chip' + (c === useCat ? ' on' : '')} onClick=${() => { setCat(c); setLimit(60); }}>${c}<small class="cnt">${counts.get(c)}</small></button>`)}</div>
       <div class="sort-tools">
         <span class="muted-s">${useCat} ${rows.length}件・案 ${Object.keys(guess).length + Object.values(edits).filter((e) => e.ai).length}件</span>
-        <button class="btn small" disabled=${busy} onClick=${askAi}>${busy ? 'AIが考え中…' : `AIに案を出してもらう(${Math.min(BATCH, rows.length)}件)`}</button>
+        <button class="btn small ai-btn" disabled=${busy} onClick=${askAi}>${busy ? 'AIが案を作成中…' : `AIに案を出してもらう(${Math.min(BATCH, rows.length)}件)`}</button>
       </div>
       <div class="sec flush">${rows.slice(0, limit).map((t) => {
         const v = valOf(t);
@@ -158,14 +158,14 @@ export function SortPage({ initialCat }) {
           ${tagList.length > 0 && html`<div class="row-chips wrap tagline">${tagList.map((g) => html`<button key=${g} class=${'chip tiny' + ((v.tags || []).includes(g) ? ' on' : '')} onClick=${() => setOne(t, { tags: (v.tags || []).includes(g) ? v.tags.filter((x) => x !== g) : [...(v.tags || []), g] })}>${g}</button>`)}</div>`}
         </div>`;
       })}</div>
-      ${rows.length > limit && html`<button class="text-btn" onClick=${() => setLimit(limit + 60)}>もっと見る(あと${rows.length - limit}件)</button>`}
-      <div class="sticky-foot"><button class="btn primary wide" disabled=${!changed.length} onClick=${save}>${changed.length ? `${changed.length}件を保存する` : '変えた記録はまだありません'}</button></div>`
+      ${rows.length > limit && html`<button class="text-btn" onClick=${() => setLimit(limit + 60)}>あと${rows.length - limit}件を表示</button>`}
+      <div class="sticky-foot"><button class="btn primary wide" disabled=${!changed.length} onClick=${save}>${changed.length ? `${changed.length}件を保存する` : '保存する記録はありません'}</button></div>`
     : html`<${Empty} title="振り分ける記録はありません" body="ジャンルが付いていない記録が、ここに出ます。" />`}
     <div class="bottom-space"></div>
   </div>`;
 }
 
-// ---- ジャンルとタグの候補を整える(足す・並べ替え・外す。外しても記録は消えない)
+// ---- ジャンルとタグの候補の設定(足す・並べ替え・外す。外しても記録は消えない)
 export function GenreSheet({ onClose, initialCat }) {
   const conf = getConf();
   const cats = [...catList('out', conf), ...catList('in', conf)];
@@ -179,8 +179,8 @@ export function GenreSheet({ onClose, initialCat }) {
   const move = (i, d) => { const n = [...subs]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; putSubs(n); };
   const addSub = () => { const n = v.trim().slice(0, 16); if (n && !subs.includes(n)) putSubs([...subs, n]); setV(''); };
   const addTag = (sub) => { const n = tv.trim().replace(/^#/, '').slice(0, 16); const l = tagsOf(cat, sub, getConf()); if (n && !l.includes(n)) putTags(sub, [...l, n]); setTv(''); };
-  return html`<${Sheet} title="ジャンルとタグを整える" onClose=${onClose} full>
-    <p class="muted small">カテゴリの中を「ジャンル」で分け、ジャンルの中を「タグ」で分けます(例: 趣味 → 読書 → 小説)。外しても、今までの記録はそのままです。</p>
+  return html`<${Sheet} title="ジャンルとタグの候補" onClose=${onClose} full>
+    <p class="muted small">候補から外しても、今までの記録はそのままです。</p>
     <div class="row-chips">${cats.map((c) => html`<button key=${c.id} class=${'chip small' + (c.id === cat ? ' on' : '')} onClick=${() => { setCat(c.id); setOpen(null); }}>${c.id}</button>`)}</div>
     <div class="sec flush genre-list">
       ${subs.map((s, i) => {
@@ -194,12 +194,11 @@ export function GenreSheet({ onClose, initialCat }) {
           </div>
           ${open === s && html`<div class="g-tags">
             <div class="row-chips wrap">${tags.map((g) => html`<button key=${g} class="chip small del" aria-label=${`${g}を外す`} onClick=${() => putTags(s, tags.filter((x) => x !== g))}>${g} ✕</button>`)}</div>
-            <div class="inline"><input value=${tv} maxLength="16" placeholder=${`${s}のタグを足す(例: 小説)`} onChange=${(e) => setTv(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && !e.isComposing && addTag(s)} /><button class="btn small" onClick=${() => addTag(s)}>足す</button></div>
+            <div class="inline"><input value=${tv} maxLength="16" placeholder=${`${s}のタグを追加(例: 小説)`} onChange=${(e) => setTv(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && !e.isComposing && addTag(s)} /><button class="btn small" onClick=${() => addTag(s)}>タグを追加</button></div>
           </div>`}
         </div>`;
       })}
     </div>
-    <div class="inline"><input value=${v} maxLength="16" placeholder=${`${cat}のジャンルを足す`} onChange=${(e) => setV(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && !e.isComposing && addSub()} /><button class="btn small primary" onClick=${addSub}>足す</button></div>
-    <p class="fine">色: ${html`<i class="dot" style=${{ background: catInfo(cat, conf).color }}></i>`} ${cat}</p>
+    <div class="inline"><input value=${v} maxLength="16" placeholder=${`${cat}のジャンルを追加`} onChange=${(e) => setV(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && !e.isComposing && addSub()} /><button class="btn small primary" onClick=${addSub}>ジャンルを追加</button></div>
   </${Sheet}>`;
 }

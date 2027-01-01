@@ -1,7 +1,7 @@
 // 家計簿アプリの土台: 下のタブ・左上のメニュー・画面の切りかえ・窓・同期
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
-import { html, AppCtx, useStore, Toasts, Ask } from './ui.js';
+import { html, AppCtx, useStore, Toasts, Ask, askInSheet } from './ui.js';
 import * as S from './store.js';
 import { takeKeyFromUrl, getKey, lsGet, lsSet, lsJson } from './api.js';
 import { onQuotes } from './quotes.js';
@@ -101,7 +101,7 @@ function App() {
     open: (kind, a) => setSheet({ kind, arg: a, n: Date.now() }),
     edit: (tx, preset) => setSheet({ kind: 'entry', arg: tx, preset, n: Date.now() }),
     openMenu: () => setMenu(true),
-    ask: (x) => new Promise((resolve) => setQ({ ...x, resolve })),
+    ask: (x) => askInSheet(x) || new Promise((resolve) => setQ({ ...x, resolve })),
     toast, qv, todo,
     trail: [{ label: TABS.find(([k]) => k === tab)[1], to: isTab ? tab : lastPath }],
   };

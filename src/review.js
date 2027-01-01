@@ -1,4 +1,4 @@
-// ふりかえり: 月のペースと先月との増減(レポートの上)・ジャンル別・お金の使い方のくせ
+// 集計: 先月との比較(レポート)・ジャンル別・支出の傾向
 import React, { useState, useMemo } from 'react';
 import { html, useApp, Seg, Empty, PageHead } from './ui.js';
 import { LineChart, Bars } from './charts.js';
@@ -14,7 +14,7 @@ import * as S from './store.js';
 const daysOf = (start, end) => { const o = []; for (let d = start; d <= end; d = addDays(d, 1)) o.push(d); return o; };
 const outOnly = (l) => l.filter((t) => t.type === 'out');
 
-// ---- 月のふりかえり(レポートの月間の上)
+// ---- 先月との比較(レポートの月)
 export function ReviewCard({ s, conf, list }) {
   const app = useApp();
   const t0 = today();
@@ -48,18 +48,17 @@ export function ReviewCard({ s, conf, list }) {
   const lbl = `${+s.key.slice(5)}月`;
   const diffAll = acc - (isCur ? prevAt : pacc);
   return html`<section class="card review">
-    <div class="card-h"><h3>ふりかえり</h3><small class=${'num rv-diff' + (diffAll > 0 ? ' more' : '')}>${isCur ? '先月の同じ時期より' : '先月より'} ${diffAll > 0 ? '+' : diffAll < 0 ? '−' : '±'}${yen(Math.abs(diffAll))}</small></div>
+    <div class="card-h"><h3>先月との比較</h3><small class=${'num rv-diff' + (diffAll > 0 ? ' more' : '')}>${isCur ? '先月の同じ時期より' : '先月より'} ${diffAll > 0 ? '+' : diffAll < 0 ? '−' : '±'}${yen(Math.abs(diffAll))}</small></div>
     <${LineChart} id=${'rv:' + s.key} xs=${days} height=${150} zero fmtY=${(v, full) => (full ? yen(v) : short(v))} fmtX=${(d) => md(d)}
       series=${[{ key: 'cur', label: lbl, color: 'var(--out)', values: cur }, { key: 'prev', label: `${+p.key.slice(5)}月`, color: 'var(--ink3)', values: prev, dash: true }]}
       baseline=${conf.budget > 0 ? conf.budget : null} />
-    ${conf.budget > 0 && html`<p class="fine rv-note">横の線は予算 ${yen(conf.budget)}。線より下なら予算内のペース。</p>`}
+    ${conf.budget > 0 && html`<p class="fine rv-note">横の線は予算 ${yen(conf.budget)} です。</p>`}
     <div class="rv-stats">
-      <div><small>ふだんの出費 1日あたり</small><b class="num">${yen(perDay)}</b></div>
+      <div><small>固定費をのぞく支出(1日あたり)</small><b class="num">${yen(perDay)}</b></div>
       <div><small>使わなかった日</small><b class="num">${noSpend}<em>/${done.length}日</em></b></div>
-      <div><small>記録</small><b class="num">${s.list.length}<em>件</em></b></div>
-      ${big ? html`<button onClick=${() => app.open('detail', big.id)}><small>いちばん大きな出費</small><b class="num">${yen(big.amount)}</b><em class="rv-sub">${big.memo || big.cat}</em></button>` : html`<div><small>いちばん大きな出費</small><b>—</b></div>`}
+      ${big ? html`<button onClick=${() => app.open('detail', big.id)}><small>金額の大きい支出(${big.memo || big.cat})</small><b class="num">${yen(big.amount)}</b><span class="chev">›</span></button>` : null}
     </div>
-    ${changes.length > 0 && html`<div class="rv-ch"><h4 class="sub-h">${isCur ? '先月の同じ時期と比べて' : '先月と比べて'}</h4>
+    ${changes.length > 0 && html`<div class="rv-ch"><h4 class="sub-h">分類ごとの増減</h4>
       ${changes.map((x) => html`<button key=${x.cat} class="row" onClick=${(e) => app.go(['cat', 'out', encodeURIComponent(x.cat), s.start, s.end].join('/'), 'in', e.currentTarget)}>
         <span class="ri"><${CatIcon} id=${x.cat} conf=${conf} size="20" /></span><span class="rm"><span class="rt">${x.cat}</span><small>${yen(x.now)}</small></span>
         <b class=${'num ' + (x.diff > 0 ? 'out' : 'in')}>${x.diff > 0 ? '+' : '−'}${yen(Math.abs(x.diff))}</b><span class="chev">›</span></button>`)}</div>`}
@@ -121,7 +120,7 @@ export function GenrePage() {
     <${PageHead} title="ジャンル別" />
     ${head}
     <div class="totalbox"><div class="label">${label}の支出・ジャンル ${named.length}種類</div><div class="num hero-num out">${yen(total)}</div></div>
-    ${none && html`<button class="strip" onClick=${() => app.go('sort')}><span>ジャンルなし ${none.n}件・${yen(none.amount)}(${Math.round((none.amount / (total || 1)) * 100)}%)</span><span class="chev-t">振り分ける ›</span></button>`}
+    ${none && html`<button class="strip" onClick=${() => app.go('sort')}><span>ジャンルのない記録を振り分ける ${none.n}件・${yen(none.amount)}(${Math.round((none.amount / (total || 1)) * 100)}%)</span><span class="chev">›</span></button>`}
     ${named.length ? html`<div class="sec flush">${named.map((g) => {
       const isOpen = open === g.k;
       const cats = [...g.cats].sort((a, b) => b[1] - a[1]);
@@ -147,7 +146,7 @@ export function GenrePage() {
   </div>`;
 }
 
-// ---- お金の使い方のくせ: 曜日・お店・払い方・金額の大きさ・大きな出費・使わなかった日
+// ---- 支出の傾向: 曜日・お店・払い方・金額の大きさ・金額の大きい支出・使わなかった日
 const BUCKETS = [[500, '〜500円'], [1000, '〜1,000円'], [3000, '〜3,000円'], [10000, '〜1万円'], [Infinity, '1万円〜']];
 export function HabitsPage() {
   const { conf, rows, head, label, start, end } = usePeriod('habits');
@@ -170,25 +169,23 @@ export function HabitsPage() {
   const bar = (a, max) => html`<i style=${{ width: `${(a / (max || 1)) * 100}%` }}></i>`;
   const maxB = Math.max(...buckets.map((b) => b.a), 1);
   return html`<div class="page habits">
-    <${PageHead} title="お金の使い方のくせ" />
+    <${PageHead} title="支出の傾向" />
     ${head}
-    <p class="muted">${label}の、固定費をのぞいたふだんの出費 ${yen(total)}(${out.length}件)から見ています。</p>
-    ${!out.length ? html`<${Empty} title="この期間の出費はありません" />` : html`<${React.Fragment}>
+    <div class="totalbox"><div class="label">${label}の支出(固定費をのぞく)・${out.length}件</div><div class="num hero-num out">${yen(total)}</div></div>
+    ${!out.length ? html`<${Empty} title="この期間の支出はありません" />` : html`<${React.Fragment}>
     <section class="card"><h3>曜日ごと(1日あたり)</h3>
-      <${Bars} id=${'hab:' + label} labels=${WD} height=${140} fmt=${(v, full) => (full ? yen(v) : short(v))} series=${[{ key: 'w', label: '1日あたり', color: 'var(--out)', values: wdSum.map((v, i) => Math.round(v / wdN[i])) }]} />
-      <p class="fine">いちばん使う曜日は ${WD[wdSum.map((v, i) => v / wdN[i]).reduce((b, v, i, a) => (v > a[b] ? i : b), 0)]}曜日。</p></section>
+      <${Bars} id=${'hab:' + label} labels=${WD} height=${140} fmt=${(v, full) => (full ? yen(v) : short(v))} series=${[{ key: 'w', label: '1日あたり', color: 'var(--out)', values: wdSum.map((v, i) => Math.round(v / wdN[i])) }]} /></section>
     <section class="card"><h3>使わなかった日</h3>
-      <div class="rv-stats two"><div><small>出費ゼロの日</small><b class="num">${noDays}<em>/${days.length}日</em></b></div><div><small>いちばん長く続いた</small><b class="num">${best}<em>日</em></b></div></div></section>
+      <div class="rv-stats two"><div><small>支出のない日</small><b class="num">${noDays}<em>/${days.length}日</em></b></div><div><small>続いた日数(最長)</small><b class="num">${best}<em>日</em></b></div></div></section>
     <section class="card"><h3>1回の金額の大きさ</h3>
-      <div class="hbars">${buckets.map((b) => html`<div key=${b.l} class="hb"><span>${b.l}</span><span class="hb-t">${bar(b.a, maxB)}</span><b class="num">${yen(b.a)}</b><small>${b.n}回</small></div>`)}</div>
-      <p class="fine">小さな出費も、回数が多いと合計は大きくなります。</p></section>
+      <div class="hbars">${buckets.map((b) => html`<div key=${b.l} class="hb"><span>${b.l}</span><span class="hb-t">${bar(b.a, maxB)}</span><b class="num">${yen(b.a)}</b><small>${b.n}回</small></div>`)}</div></section>
     ${stores.length > 0 && html`<section class="card"><h3>よく使うお店</h3>
       <div class="hbars">${stores.map((x) => html`<div key=${x.k} class="hb"><span class="hb-n">${x.k}</span><span class="hb-t">${bar(x.a, stores[0].a)}</span><b class="num">${yen(x.a)}</b><small>${x.n}回</small></div>`)}</div>
       <p class="fine">お店の欄が空の記録は、内容の「◯◯店：」「(◯◯店)」から読み取っています。</p></section>`}
     <section class="card"><h3>払い方</h3>
       <div class="hbars">${pays.map((x) => html`<div key=${x.k} class="hb"><span class="hb-n">${x.k}</span><span class="hb-t">${bar(x.a, total)}</span><b class="num">${Math.round((x.a / (total || 1)) * 100)}%</b><small>${x.n}回</small></div>`)}</div>
       ${pays.some((x) => !PAY.includes(x.k) && x.k !== '未記入') && html`<p class="fine">「クレジットカード」「口座引落」などの書き方のちがいは、4つの払い方にまとめています。</p>`}</section>
-    <h4 class="grp">大きな出費 トップ10</h4>
+    <h4 class="grp">金額の大きい支出(${big.length}件)</h4>
     <div class="dlist">${big.map((t) => html`<${TxRow} key=${t.id} t=${t} conf=${conf} />`)}</div>
     </${React.Fragment}>`}
     <div class="bottom-space"></div>
@@ -207,8 +204,7 @@ export function CatMonthTable({ keys, list, conf }) {
       <thead><tr><th></th>${ms.map((m) => html`<th key=${m.key}>${+m.key.slice(5)}月</th>`)}</tr></thead>
       <tbody>${cats.map(({ c }) => html`<tr key=${c}><th>${c}</th>${ms.map((m) => {
         const a = m.byCat.find((x) => x.cat === c)?.amount || 0;
-        return html`<td key=${m.key} style=${a ? { background: `color-mix(in srgb, ${catInfo(c, conf).color} ${Math.round(10 + (a / max) * 60)}%, transparent)` } : null} onClick=${(e) => a && app.go(['cat', 'out', encodeURIComponent(c), m.start, m.end].join('/'), 'in', e.currentTarget)}>${a ? short(a) : ''}</td>`;
+        return html`<td key=${m.key} style=${a ? { background: `color-mix(in srgb, ${catInfo(c, conf).color} ${Math.round(10 + (a / max) * 60)}%, transparent)` } : null}>${a ? html`<button aria-label=${`${c} ${+m.key.slice(5)}月 ${yen(a)}`} onClick=${(e) => app.go(['cat', 'out', encodeURIComponent(c), m.start, m.end].join('/'), 'in', e.currentTarget)}>${short(a)}</button>` : ''}</td>`;
       })}</tr>`)}</tbody>
-    </table></div>
-    <p class="fine">色が濃いほど多い月。押すとその月の記録。</p></section>`;
+    </table></div></section>`;
 }

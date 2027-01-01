@@ -6,7 +6,7 @@ const html = htm.bind(React.createElement);
 
 // ---- 円グラフ(ドーナツ)。中央に合計、押したところの内訳
 // id を渡すと、はじめて画面に入ったときに1回だけ伸びる。value + fmt を渡すと中央の数字が0から数え上がる
-export function Donut({ data, size = 200, thick = 26, center, value, fmt, sub, onPick, picked, labels, note, id }) {
+export function Donut({ data, size = 200, thick = 26, center, value, fmt, sub, onPick, picked, labels, id }) {
   const [gref, grow] = useGrow(id);
   const total = data.reduce((s, d) => s + d.value, 0) || 1;
   const r = (size - thick) / 2;
@@ -41,7 +41,7 @@ export function Donut({ data, size = 200, thick = 26, center, value, fmt, sub, o
     <div class="donut-center">
       ${pick
         ? html`<div class="dc-sub">${pick.icon || ''} ${pick.label}</div><div class="dc-main num">${pick.fmt}</div><div class="dc-sub">${Math.round((pick.value / total) * 100)}%</div>`
-        : html`<div class="dc-sub">${sub}</div><div class="dc-main num">${value != null ? html`<${Num} v=${value} fmt=${fmt} id=${id && id + ':n'} />` : center}</div>${note && html`<div class="dc-sub">${note}</div>`}`}
+        : html`<div class="dc-sub">${sub}</div><div class="dc-main num">${value != null ? html`<${Num} v=${value} fmt=${fmt} id=${id && id + ':n'} />` : center}</div>`}
     </div>
   </div>`;
 }
@@ -88,7 +88,7 @@ export function Orbit({ data, size = 230, thick = 40, center, sub, id }) {
           ${parts.map((d, k) => html`<circle key=${d.key} cx=${c} cy=${c} r=${R} fill="none" stroke=${d.color} stroke-width=${thick} stroke-dasharray=${`${Math.max(0, (d.len / 360) * C - gap)} ${C}`} stroke-dashoffset=${-(d.s / 360) * C} transform=${`rotate(-90 ${c} ${c})`} style=${{ opacity: cur && k !== i ? 0.45 : 1 }} onClick=${() => (st.i === k ? setSt({ i: -1, a: 0 }) : turn(k, st.a))} />`)}
         </g>
       </svg>
-      <div class="donut-center" aria-live="polite">${cur ? html`<div class="dc-sub">${cur.label}</div><div class="dc-main num">${cur.fmt}</div><div class="dc-sub num">${((cur.value / total) * 100).toFixed(1)}%</div>` : html`<div class="dc-sub">${sub}</div><div class="dc-main num">${center}</div><div class="dc-sub">回して見る</div>`}</div>
+      <div class="donut-center" aria-live="polite">${cur ? html`<div class="dc-sub">${cur.label}</div><div class="dc-main num">${cur.fmt}</div><div class="dc-sub num">${((cur.value / total) * 100).toFixed(1)}%</div>` : html`<div class="dc-sub">${sub}</div><div class="dc-main num">${center}</div><div class="dc-sub"> </div>`}</div>
     </div>
     <button class="caro-b" onClick=${() => step(1)} aria-label="次の内訳を上に回す" disabled=${n < 2}>›</button>
   </div>`;
@@ -127,12 +127,13 @@ function useHover(n, padL, W, padR) {
 // ---- 折れ線(複数の線は同じ目盛り1本で。違う単位は混ぜない)
 // series: [{key,label,color,values:[number|null], area?, dash?}], xs: [ts], fmtY, fmtX, markers: [{i, label, color}]
 // notes: [{i, text}] その点に付けたメモ(上に小さな旗)。onTap(i): なぞった点の番号(グラフの下の「この日にメモ」に使う)
-export function LineChart({ xs, series, height = 200, fmtY = (v) => v, fmtX = (t) => '', fmtTip, markers = [], baseline, zero = false, legend = true, notes = [], onTap, id }) {
+export function LineChart({ xs, series, height = 200, fmtY = (v) => v, fmtX = (t) => '', fmtTip, markers = [], baseline, zero = false, legend = true, notes = [], onTap, id, loading, empty = 'まだ表示できるデータがありません' }) {
   const [gref, grow] = useGrow(id);
   const W = 360, H = height, padL = 6, padR = 46, padT = 12, padB = 22;
   const all = series.flatMap((s) => s.values.filter((v) => v != null));
   const hv = useHover(xs.length, padL, W, padR);
-  if (!xs.length || !all.length) return html`<div class="chart-empty">まだ表示できるデータがありません</div>`;
+  // 読み込み中・データなしでも、本物のグラフと同じ高さを取っておく(あとから下がずれないように)
+  if (!xs.length || !all.length) return html`<div class="chart">${legend && series.length > 1 && html`<div class="legend">${series.map((s) => html`<span key=${s.key}><i style=${{ background: s.color }}></i>${s.label}</span>`)}</div>`}<div class=${'chart-hold' + (loading ? ' skel' : '')} style=${{ aspectRatio: `${W} / ${H}` }} role="status" aria-label=${loading ? '読み込み中' : null}>${!loading && empty}</div></div>`;
   let min = Math.min(...all, ...(baseline != null ? [baseline] : [])), max = Math.max(...all, ...(baseline != null ? [baseline] : []));
   if (zero) min = Math.min(0, min);
   const pad = (max - min) * 0.08 || Math.abs(max) * 0.05 || 1;
@@ -185,14 +186,14 @@ export function LineChart({ xs, series, height = 200, fmtY = (v) => v, fmtX = (t
 }
 
 // ---- 積み上げ面(資産の中身がどう増えたか)。下の系列から順に積む。なぞると、それぞれの額と合計
-export function StackChart({ xs, series, height = 200, fmtY, fmtX, notes, onTap, id }) {
+export function StackChart({ xs, series, height = 200, fmtY, fmtX, notes, onTap, id, loading, empty }) {
   const acc = xs.map(() => 0);
   const layers = series.map((s) => {
     const values = s.values.map((v, i) => (acc[i] += v || 0));
     return { ...s, values: [...values], own: s.values, area: true, solid: true };
   }).reverse(); // 上の層から描くと、下の層が手前に重なる
   const tip = (i) => html`<${React.Fragment}>${series.slice().reverse().map((s) => html`<div key=${s.key} class="ctip-r"><i style=${{ background: s.color }}></i>${s.label}<b class="num">${fmtY(s.values[i] || 0, true)}</b></div>`)}<div class="ctip-r">合計<b class="num">${fmtY(acc[i], true)}</b></div></${React.Fragment}>`;
-  return html`<${LineChart} xs=${xs} series=${layers} height=${height} fmtY=${fmtY} fmtX=${fmtX} fmtTip=${tip} zero legend=${false} notes=${notes} onTap=${onTap} id=${id} />`;
+  return html`<${LineChart} xs=${xs} series=${layers} height=${height} fmtY=${fmtY} fmtX=${fmtX} fmtTip=${tip} zero legend=${false} notes=${notes} onTap=${onTap} id=${id} loading=${loading} empty=${empty} />`;
 }
 
 // ---- 棒(月ごとの収入と支出)。2本並べ、すき間をあける
@@ -254,7 +255,7 @@ export function Meter({ value, max, color = 'var(--accent)', mark, id }) {
   return html`<div class=${'meter' + grow} ref=${gref}><i style=${{ width: `${r * 100}%`, background: value > max && max > 0 ? 'var(--warn)' : color }}></i>${mark != null && html`<b style=${{ left: `${Math.min(100, mark * 100)}%` }}></b>`}</div>`;
 }
 
-// ---- 月ごとの小さな円(12か月の俯瞰)。文字は外に出す
+// ---- 月ごとの小さな円(12か月の一覧)。文字は外に出す
 export function MiniDonut({ data, size = 64, thick = 11 }) {
   const total = data.reduce((s, d) => s + d.value, 0);
   const R = (size - thick) / 2, c = size / 2, C = 2 * Math.PI * R;

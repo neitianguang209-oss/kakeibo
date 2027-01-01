@@ -32,10 +32,10 @@ export function NoteBar({ xs, notes, scope, picked, labelOf }) {
   const shown = [...inRange].reverse();
   const list = all ? shown : shown.slice(0, 4);
   return html`<div class="notes">
-    <div class="notes-bar"><span class="fine" style=${{ margin: 0 }}>${picked != null ? 'なぞった日' : 'グラフをなぞると日を選べます'}</span>
+    <div class="notes-bar"><span class="fine" style=${{ margin: 0 }}>${picked != null ? '選んだ日' : ''}</span>
       <button class="text-btn" onClick=${() => app.open('note', { date, scope })}>＋ ${md(date)}にメモ</button></div>
-    ${list.map((m) => html`<button key=${m.id} class="note-row" onClick=${() => app.open('note', m)}><span class="nd">${m.date.slice(0, 4)}/${md(m.date)}</span><span class="nt">${m.text}</span>${labelOf && m.scope !== scope && html`<span class="ns">${labelOf(m.scope)}</span>`}</button>`)}
-    ${shown.length > 4 && html`<button class="text-btn" onClick=${() => setAll(!all)}>${all ? '少なく見る' : `メモをぜんぶ見る(${shown.length})`}</button>`}
+    ${list.map((m) => html`<button key=${m.id} class="note-row" onClick=${() => app.open('note', m)}><span class="nd">${m.date.slice(0, 4)}/${md(m.date)}</span><span class="nt">${m.text}</span>${labelOf && m.scope !== scope && html`<span class="ns">${labelOf(m.scope)}</span>`}<span class="chev">›</span></button>`)}
+    ${shown.length > 4 && html`<button class="text-btn" onClick=${() => setAll(!all)}>${all ? '4件だけ表示' : `メモを全部表示(${shown.length}件)`}</button>`}
   </div>`;
 }
 
@@ -51,16 +51,16 @@ export function NoteSheet({ note, onClose }) {
     app.toast('メモを保存しました');
   };
   const del = async (close) => {
-    if (!(await app.ask({ title: 'このメモを消しますか?', body: note.text, ok: '消す', danger: true }))) return;
+    if (!(await app.ask({ title: 'このメモを消しますか?', body: note.text, ok: 'このメモを消す', danger: true }))) return;
     await S.remove(note.id);
     close();
     app.toast('メモを消しました', () => S.restore(note.id));
   };
-  return html`<${Sheet} title=${editing ? 'メモを直す' : 'この時のメモ'} onClose=${onClose} dirty=${useDirty([date, text])}
-    foot=${(close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
+  return html`<${Sheet} title=${editing ? 'メモを直す' : 'グラフにメモを追加'} onClose=${onClose} dirty=${useDirty([date, text])}
+    foot=${(close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>メモを消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>メモを保存する</button>`}>
     <div class="form">
       <${Field} label="日付"><input type="date" value=${date} max=${today()} onChange=${(e) => setDate(e.target.value)} /></${Field}>
-      <${Field} label="何があったか" hint="グラフのこの日に小さな旗が立ち、なぞると出てきます"><textarea rows="3" maxLength="200" value=${text} onChange=${(e) => setText(e.target.value)} placeholder="例: 決算で急落・ボーナスで買い増し・米国の利下げ" /></${Field}>
+      <${Field} label="何があったか" hint="グラフのこの日に印が付きます"><textarea rows="3" maxLength="200" value=${text} onChange=${(e) => setText(e.target.value)} placeholder="例: 決算で急落・ボーナスで買い増し・米国の利下げ" /></${Field}>
     </div>
   </${Sheet}>`;
 }

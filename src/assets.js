@@ -1,13 +1,12 @@
 // 資産: 総資産の推移・保有株(買った値段と今)・積立NISA・半導体指数との比較・ウォッチ
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { html, useApp, Seg, Sheet, Empty, Field, NumInput, PageHead, useDirty } from './ui.js';
+import { html, useApp, Seg, Sheet, Empty, Field, NumInput, PageHead, useDirty, SumRow } from './ui.js';
 import { Radios, Skel, Acc } from './parts.js';
-import { Icon } from './icons.js';
 import { HoldingCard } from './wealth.js';
 import { LineChart, Spark } from './charts.js';
 import { yen, pm, pct, tone, today, addDays, addMonths, periodKeyOf, parseD, short, uid, sum, ym, jpDay, md, normPay } from './util.js';
 import { txs, getConf, summary, cashAt, positions, holdingSeries, planBuys, planAt, planDue, planNow, priceAt, unitOf, isFundSym } from './calc.js';
-import { getQuotes, loadQuotes, getEarnings, loadEarnings, PRESET_WATCH, PRESET_FUNDS, PRESET_SEMI } from './quotes.js';
+import { getQuotes, loadQuotes, getEarnings, loadEarnings, waiting, PRESET_WATCH, PRESET_FUNDS, PRESET_SEMI } from './quotes.js';
 import * as S from './store.js';
 import { fn, getKey } from './api.js';
 import { upTo } from './nav.js';
@@ -78,11 +77,11 @@ export function PosRow({ p, q }) {
   const u = unitOf(p.symbol);
   const e = getEarnings()[p.symbol];
   return html`<button class="pos-row" onClick=${(e) => app.go('stock/' + encodeURIComponent(p.symbol), 'in', e.currentTarget)}>
-    <span class="pr-main"><b>${shortName(p.name)}</b>${e?.next && daysTo(e.next) >= 0 && daysTo(e.next) <= 30 && html`<em class="earn-tag">${earnLabel(e, true)}</em>`}<small>${p.kind === 'fund' ? `${Math.round(p.qty).toLocaleString()}口` : `${p.qty.toLocaleString()}株`}・平均 ${p.qty ? ((p.cost / p.qty) * u).toLocaleString('ja-JP', { maximumFractionDigits: 1 }) : '—'}${p.currency === 'USD' ? '円換算' : '円'}${p.accts.length ? '・' + p.accts.join('/') : ''}</small></span>
+    <span class="pr-main"><b>${shortName(p.name)}</b><small>${e?.next && daysTo(e.next) >= 0 && daysTo(e.next) <= 30 ? earnLabel(e, true) + '・' : ''}${p.kind === 'fund' ? `${Math.round(p.qty).toLocaleString()}口` : `${p.qty.toLocaleString()}株`}・平均 ${p.qty ? ((p.cost / p.qty) * u).toLocaleString('ja-JP', { maximumFractionDigits: 1 }) : '—'}${p.currency === 'USD' ? '円換算' : '円'}${p.accts.length ? '・' + p.accts.join('/') : ''}</small></span>
     <${Spark} values=${pts} />
-    <span class="pr-val"><b class="num">${p.value != null ? yen(p.value) : html`<${Skel} w="5em" />`}</b>
+    <span class="pr-val"><b class="num">${p.value != null ? yen(p.value) : waitPrice(p.symbol)}</b>
       <small class=${'num ' + tone(p.pl)}>${p.pl != null ? `${pm(p.pl)}円 (${pct(p.plRate)})` : ''}</small>
-      <small class=${'num ' + tone(p.dayChange)}>前日比 ${pm(p.dayChange)}</small></span>
+      <small class=${'num ' + tone(p.dayChange)}>前日比 ${p.value != null ? pm(p.dayChange) : ''}</small></span><span class="chev">›</span>
   </button>`;
 }
 
@@ -94,12 +93,14 @@ export function PlanRow({ p, q }) {
   return html`<button class="pos-row" onClick=${(e) => app.go('stock/' + encodeURIComponent(p.symbol), 'in', e.currentTarget)}>
     <span class="pr-main"><b>${shortName(p.name)}</b><small>毎月${now.day === 'end' ? '末日' : now.day + '日'} ${yen(now.amount)}・${(p.planBuys || []).length}回${pl.acct ? '・' + pl.acct : ''}</small></span>
     <${Spark} values=${pts} />
-    <span class="pr-val"><b class="num">${p.value != null ? yen(p.value) : html`<${Skel} w="5em" />`}</b>
+    <span class="pr-val"><b class="num">${p.value != null ? yen(p.value) : waitPrice(p.symbol)}</b>
       <small>元本 ${yen(p.cost)}</small>
-      <small class=${'num ' + tone(p.pl)}>${p.pl != null ? `${pm(p.pl)}円 (${pct(p.plRate)})` : ''}</small></span>
+      <small class=${'num ' + tone(p.pl)}>${p.pl != null ? `${pm(p.pl)}円 (${pct(p.plRate)})` : ''}</small></span><span class="chev">›</span>
   </button>`;
 }
 
+// 値段の待ち: 取り寄せ中は灰色の枠、取れなかったときは「—」(枠の大きさは同じ)
+export const waitPrice = (sym) => (waiting('q', sym) ? html`<${Skel} w="5em" h="1em" />` : '—');
 // ---- 自分の株 と 半導体指数 を、同じ日を100として重ねる(単位がちがうので割合でそろえる)
 function Compare({ open, q }) {
   const conf = getConf();
@@ -151,7 +152,7 @@ function Compare({ open, q }) {
     <${Seg} small value=${range} onChange=${setRange} options=${RANGES} />
     ${series.length ? html`<${LineChart} xs=${axis} series=${series} baseline=${100} height=${200} fmtX=${fmtX} fmtY=${(v, full) => (full ? (v - 100 >= 0 ? '+' : '') + (v - 100).toFixed(1) + '%' : Math.round(v))} />
       <div class="cmp-sum">${series.map((s) => { const v = last(s.values); return v != null && html`<span key=${s.key}><i style=${{ background: s.color }}></i>${s.label}<b class=${'num ' + tone(v - 100)}>${pct((v - 100) / 100)}</b></span>`; })}</div>`
-      : html`<p class="muted">${getKey() ? '値段を読みこみ中、または比べる株がまだありません。' : '合言葉を入れると表示されます。'}</p>`}
+      : html`<${LineChart} xs=${[]} series=${[]} height=${200} loading=${!benchQ && waiting('q', bench)} empty=${!getKey() ? '合言葉を入れると表示されます' : !benchQ ? '値段を取れませんでした' : 'まだ表示できるデータがありません'} />`}
     ${stockPos.length > 1 && html`<div class="row-chips">${stockPos.map((p) => html`<button key=${p.symbol} class=${'chip small' + (chosen.includes(p.symbol) ? ' on' : '')} onClick=${() => setSel(chosen.includes(p.symbol) ? chosen.filter((x) => x !== p.symbol) : [...chosen, p.symbol].slice(-3))}>${shortName(p.name)}</button>`)}</div>`}
   </section>`;
 }
@@ -171,8 +172,7 @@ export function Watch({ q }) {
   useEffect(() => { loadQuotes(items.map((x) => x.symbol), '1y'); loadEarnings(items.map((x) => x.symbol)); }, [w.length]);
   const earn = getEarnings();
   return html`<section class="card">
-    <div class="card-h"><h3>買いたい株・ウォッチ</h3><button class="text-btn" onClick=${() => app.open('watch')}>＋ 追加</button></div>
-    ${!w.length && html`<p class="muted small">買おうと思っている株を入れておくと、今の値段・買いたい値段までの差・決算日がここに並びます。</p>`}
+    <div class="card-h"><h3>買いたい株・ウォッチ</h3><button class="text-btn" onClick=${() => app.open('watch')}>＋ 買いたい株を追加</button></div>
     ${items.map((x) => {
       const d = q[x.symbol] || getQuotes('1y')[x.symbol];
       const ch = d?.cur != null && d?.prev ? (d.cur - d.prev) / d.prev : null;
@@ -182,15 +182,14 @@ export function Watch({ q }) {
       const usd = d?.currency === 'USD';
       const fx = getQuotes('1y')['JPY=X']?.cur || 150;
       const need = +x.qty && d?.cur ? (+x.qty * d.cur * (usd ? fx : 1)) / unitOf(x.symbol) : null;
-      return html`<div key=${x.symbol} class=${'pos-row watch-row' + (gap != null && gap <= 0 ? ' hit' : '')} onClick=${() => app.go('stock/' + encodeURIComponent(x.symbol))}>
+      return html`<button key=${x.symbol} class=${'pos-row watch-row' + (gap != null && gap <= 0 ? ' hit' : '')} onClick=${(ev) => app.go('stock/' + encodeURIComponent(x.symbol), 'in', ev.currentTarget)}>
         <span class="pr-main"><b>${shortName(d?.name || x.name)}</b>
           <small>${[x.symbol.replace(/\.T$/, ''), e?.next && earnLabel(e, true), x.memo].filter(Boolean).join('・')}</small>
           ${tg > 0 && html`<small class="tg">${gap != null && gap <= 0 ? '買いたい値段になりました' : `買いたい値段 ${usd ? '$' : ''}${tg.toLocaleString()}${gap != null ? `(あと ${pct(-gap, 1).replace('+', '')} 下がったら)` : ''}`}</small>`}
-          ${need && html`<small>${x.qty}株買うと 約${yen(need)}</small>`}</span>
+          ${+x.qty > 0 && html`<small>${x.qty}株買うと ${need ? `約${yen(need)}` : '—'}</small>`}</span>
         <${Spark} values=${(d?.points || []).slice(-30).map((p) => p[1])} />
-        <span class="pr-val"><b class="num">${d?.cur != null ? (usd ? '$' : '') + d.cur.toLocaleString('ja-JP', { maximumFractionDigits: 2 }) : '…'}</b><small class=${'num ' + tone(ch)}>${ch != null ? pct(ch, 2) : ''}</small></span>
-        ${w.length > 0 && html`<button class="icon-btn" aria-label="直す" onClick=${(ev) => { ev.stopPropagation(); app.open('watch', x); }}><${Icon} k="edit" size="18" /></button>`}
-      </div>`;
+        <span class="pr-val"><b class="num">${d?.cur != null ? (usd ? '$' : '') + d.cur.toLocaleString('ja-JP', { maximumFractionDigits: 2 }) : waitPrice(x.symbol)}</b><small class=${'num ' + tone(ch)}>${ch != null ? pct(ch, 2) : ''}</small></span><span class="chev">›</span>
+      </button>`;
     })}
   </section>`;
 }
@@ -248,9 +247,8 @@ function EarningsCard({ open }) {
   const rows = all.map((x) => ({ ...x, e: e[x.symbol] })).sort((a, b) => (a.e?.next || '9') < (b.e?.next || '9') ? -1 : 1);
   return html`<section class="card">
     ${rows.map((x) => html`<button key=${x.symbol} class=${'row earn-row' + (x.e?.next && daysTo(x.e.next) <= 7 && daysTo(x.e.next) >= 0 ? ' soon' : '')} onClick=${() => app.go('stock/' + encodeURIComponent(x.symbol))}>
-      <span class=${'side ' + (x.own ? 'buy' : 'want')}>${x.own ? '持' : '買'}</span>
-      <span class="rm">${shortName(getQuotes('1y')[x.symbol]?.name || x.name)}<small>${x.e?.last ? `前回 ${+x.e.last.slice(5, 7)}/${+x.e.last.slice(8)}` : ''}</small></span>
-      <span class="ev">${x.e?.next ? html`<b class="num">${+x.e.next.slice(5, 7)}/${+x.e.next.slice(8)}${x.e.est ? 'ごろ' : ''}</b><small>${daysTo(x.e.next) === 0 ? '今日' : 'あと' + daysTo(x.e.next) + '日'}</small>` : html`<small>${x.e ? 'わかりません' : '読みこみ中'}</small>`}</span></button>`)}
+      <span class="rm">${shortName(getQuotes('1y')[x.symbol]?.name || x.name)}<small>${x.own ? '持ち株' : '買いたい株'}${x.e?.last ? `・前回 ${+x.e.last.slice(5, 7)}/${+x.e.last.slice(8)}` : ''}</small></span>
+      <span class="ev">${x.e?.next ? html`<b class="num">${+x.e.next.slice(5, 7)}/${+x.e.next.slice(8)}${x.e.est ? 'ごろ' : ''}</b><small>${daysTo(x.e.next) === 0 ? '今日' : 'あと' + daysTo(x.e.next) + '日'}</small>` : html`<small>${!waiting('earn', x.symbol) || x.e ? '日付の情報なし' : html`<${Skel} w="4em" h="1em" />`}</small>`}</span><span class="chev">›</span></button>`)}
     <p class="fine">日本株は Yahoo!ファイナンス、米国株は Nasdaq の情報です。「ごろ」は会社がまだ日付を出していないので、前回から約3か月後の目安です。</p>
   </section>`;
 }
@@ -335,18 +333,19 @@ export function StockDetail({ symbol }) {
   const mineSeries = useMemo(() => (plan || lots.length ? holdingSeries([symbol], ql, fx, hrange) : []), [S.getVersion(), symbol, hrange, ql[symbol]?.points?.length, qc[symbol]?.cur, fx]);
   const mineXs = mineSeries.map((x) => x.ts);
   const myNotes = notesOf(['sym:' + symbol]);
+  const want = S.all('watch').find((w) => w.symbol === symbol);
 
   return html`<div class="page detail">
     <${PageHead} title=${shortName(d?.name || p?.name || symbol)} right=${html`<span class="sym">${symbol.replace(/\.T$/, '')}</span>`} trail=${[{ label: '資産', to: 'assets' }, (p?.accts?.[0] || plan?.acct) && { label: p?.accts?.[0] || plan.acct, to: 'assets/split', onClick: () => { viewBy.v = 'acct'; upTo('assets/split'); } }].filter(Boolean)} />
     <section class="card">
-      ${isStockSym(symbol) && getEarnings()[symbol]?.next && html`<div class="earn-line">次の決算 ${earnLabel(getEarnings()[symbol])}${getEarnings()[symbol].last ? `(前回 ${+getEarnings()[symbol].last.slice(5, 7)}/${+getEarnings()[symbol].last.slice(8)})` : ''}</div>`}
-      <div class="px"><b class="num">${d?.cur != null ? fmtP(d.cur) : '…'}</b>${ch != null && html`<span class=${'num ' + tone(ch)}>${pm(ch, ch && Math.abs(ch) < 10 ? 2 : 0)} (${pct(ch / d.prev, 2)})</span>`}</div>
+      ${isStockSym(symbol) && html`<div class="earn-line">次の決算 ${earnLabel(getEarnings()[symbol]) || (getEarnings()[symbol] || !waiting('earn', symbol) ? '日付の情報なし' : html`<${Skel} w="6em" h="1em" />`)}${getEarnings()[symbol]?.last ? `(前回 ${+getEarnings()[symbol].last.slice(5, 7)}/${+getEarnings()[symbol].last.slice(8)})` : ''}</div>`}
+      <div class="px"><b class="num">${d?.cur != null ? fmtP(d.cur) : waitPrice(symbol)}</b>${ch != null && html`<span class=${'num ' + tone(ch)}>${pm(ch, ch && Math.abs(ch) < 10 ? 2 : 0)} (${pct(ch / d.prev, 2)})</span>`}</div>
       <${Seg} small value=${range} onChange=${setRange} options=${isFundSym(symbol) ? DRANGE.slice(1) : DRANGE} />
       ${cmp && benchVals
         ? html`<${LineChart} xs=${xs} baseline=${100} height=${220} fmtX=${fmtX} fmtY=${(v, full) => (full ? (v - 100 >= 0 ? '+' : '') + (v - 100).toFixed(1) + '%' : Math.round(v))}
             series=${[{ key: 'b', label: shortName(getQuotes('1y')[bench]?.name || bench), color: 'var(--ink3)', values: benchVals, dash: true }, { key: 's', label: shortName(d?.name || symbol), color: 'var(--s1)', values: own }]} />`
         : html`<${LineChart} xs=${xs} height=${220} fmtX=${range === '1d' ? (t, full) => { const x = new Date(t); return (full ? fmtX(t, true) + ' ' : '') + `${x.getHours()}:${String(x.getMinutes()).padStart(2, '0')}`; } : fmtX} fmtY=${(v) => fmtP(v)}
-            series=${[{ key: 's', label: '値段', color: vals.at(-1) >= vals[0] ? 'var(--up)' : 'var(--down)', values: vals, area: true }]} markers=${markers} baseline=${avg && range !== '1d' ? avg : null} legend=${false} />`}
+            series=${[{ key: 's', label: '値段', color: vals.at(-1) >= vals[0] ? 'var(--up)' : 'var(--down)', values: vals, area: true }]} markers=${markers} baseline=${avg && range !== '1d' ? avg : null} legend=${false} loading=${!vals.length && waiting('q', symbol)} empty="値段を取れませんでした" />`}
       <div class="chart-notes">
         ${!cmp && avg && html`<span><i class="base-i"></i>平均取得単価 ${fmtP(avg)}</span>`}
         ${!cmp && markers.length > 0 && html`<span><i class="dot up"></i>買った日</span>`}
@@ -364,10 +363,10 @@ export function StockDetail({ symbol }) {
       </div>
     </section>`}
     ${p && !p.closed && html`<${HoldingCard} key=${p.symbol} p=${p} />`}
-    ${mineSeries.length > 1 && html`<section class="card">
-      <div class="card-h"><h3>${plan ? '積立の歩み' : '自分の持ち分の推移'}</h3></div>
+    ${(plan || lots.length > 0) && html`<section class="card">
+      <div class="card-h"><h3>${plan ? '積立の推移' : '自分の持ち分の推移'}</h3></div>
       <${Seg} small value=${hrange} onChange=${(v) => { setHrange(v); setHpick(null); }} options=${[{ v: 30, label: '1か月' }, { v: 91, label: '3か月' }, { v: 365, label: '1年' }, { v: 1096, label: '3年' }, { v: 3650, label: '全部' }]} />
-      <${LineChart} xs=${mineXs} height=${190} fmtX=${fmtX} fmtY=${(v, full) => (full ? yen(v) : short(v))} notes=${noteMarks(mineXs, myNotes)} onTap=${setHpick}
+      <${LineChart} xs=${mineXs} height=${190} loading=${!ql[symbol]?.points?.length && waiting('q', symbol)} fmtX=${fmtX} fmtY=${(v, full) => (full ? yen(v) : short(v))} notes=${noteMarks(mineXs, myNotes)} onTap=${setHpick}
         series=${[{ key: 'v', label: '評価額', color: 'var(--c-inv)', values: mineSeries.map((x) => x.value), area: true }, { key: 'p', label: plan ? '積み立てた額' : '投資した元本', color: 'var(--ink3)', values: mineSeries.map((x) => x.cost), dash: true }]} />
       <${NoteBar} xs=${mineXs} notes=${myNotes} scope=${'sym:' + symbol} picked=${hpick} />
       ${plan && html`<div class="row-btns"><button class="btn small" onClick=${() => app.open('plan', plan)}>積立の設定を直す</button><button class="btn small ghost" onClick=${() => app.open('planbase', plan)}>口数を合わせる</button></div>`}
@@ -375,16 +374,16 @@ export function StockDetail({ symbol }) {
     <section class="card">
       <div class="card-h"><h3>売り買いの記録</h3></div>
       ${lots.length ? lots.map((l) => html`<button key=${l.id} class="row" onClick=${() => app.open('lot', l)}>
-        <span class=${'side ' + (l.side === 'sell' ? 'sell' : 'buy')}>${l.side === 'sell' ? '売' : '買'}</span>
-        <span class="rm">${jpDay(l.date)}<small>${isFundSym(symbol) ? Math.round(l.qty).toLocaleString() + '口' : l.qty + '株'} × ${fmtP(l.price)}${l.acct ? '・' + l.acct : ''}</small></span>
-        <b class="num">${yen((l.qty * l.price * (l.currency === 'USD' ? +l.fx || fx || 150 : 1)) / unitOf(symbol))}</b></button>`)
-        : html`<p class="muted">${plan ? '積立のほかに買った分があれば、ここから足せます。' : 'まだありません'}</p>`}
+        <span class="rm">${jpDay(l.date)} ${l.side === 'sell' ? '売却' : '買付'}<small>${isFundSym(symbol) ? Math.round(l.qty).toLocaleString() + '口' : l.qty + '株'} × ${fmtP(l.price)}${l.acct ? '・' + l.acct : ''}</small></span>
+        <b class="num">${yen((l.qty * l.price * (l.currency === 'USD' ? +l.fx || fx || 150 : 1)) / unitOf(symbol))}</b><span class="chev">›</span></button>`)
+        : html`<p class="muted">${plan ? '積立のほかに買った分はありません' : 'まだありません'}</p>`}
       <div class="row-btns">
-        <button class="btn small" onClick=${() => app.open('lot', { symbol, name: d?.name || p?.name, side: 'buy' })}>＋ 買った</button>
-        ${p && p.qty > 0 && html`<button class="btn small ghost" onClick=${() => app.open('lot', { symbol, name: d?.name || p?.name, side: 'sell' })}>売った</button>`}
+        <button class="btn small" onClick=${() => app.open('lot', { symbol, name: d?.name || p?.name, side: 'buy' })}>＋ 買付を記録</button>
+        ${p && p.qty > 0 && html`<button class="btn small ghost" onClick=${() => app.open('lot', { symbol, name: d?.name || p?.name, side: 'sell' })}>売却を記録</button>`}
         ${!p && !S.all('watch').some((w) => w.symbol === symbol) && html`<button class="btn small ghost" onClick=${() => app.open('watch', { symbol, name: d?.name || symbol })}>買いたい株に追加</button>`}
       </div>
     </section>
+    ${want && html`<div class="sec"><button class="row" onClick=${() => app.open('watch', want)}><span class="rm"><span class="rt">買いたい値段・株数・メモ</span><small>${[want.target ? `買いたい値段 ${ccy}${(+want.target).toLocaleString()}` : '', want.qty ? `${want.qty}株` : '', want.memo].filter(Boolean).join('・') || '未設定'}</small></span><span class="chev">›</span></button></div>`}
     <div class="bottom-space"></div>
   </div>`;
 }
@@ -397,9 +396,9 @@ function SymbolSearch({ onPick, presets, placeholder = '会社名・コード(�
   const tm = useRef(0);
   useEffect(() => {
     clearTimeout(tm.current);
-    if (!q.trim()) return setRes([]);
+    if (!q.trim()) { setBusy(false); return setRes([]); }
+    setBusy(true);
     tm.current = setTimeout(async () => {
-      setBusy(true);
       try {
         const r = await fn('search', { q });
         setRes(r.results || []);
@@ -409,7 +408,8 @@ function SymbolSearch({ onPick, presets, placeholder = '会社名・コード(�
   }, [q]);
   return html`<div class="sym-search">
     <input type="search" placeholder=${placeholder} value=${q} onChange=${(e) => setQ(e.target.value)} />
-    ${busy && html`<div class="muted small">さがしています…</div>`}
+    ${busy && !res.length && [0, 1, 2, 3].map((i) => html`<div key=${i} class="row"><span class="rm"><${Skel} w="60%" h="15px" /><small><${Skel} w="5em" h="11px" /></small></span></div>`)}
+    ${!busy && q.trim() && !res.length && html`<p class="muted">「${q}」に合う銘柄はありません</p>`}
     ${res.map((r) => html`<button key=${r.symbol} class="row" onClick=${() => onPick(r)}><span class="rm">${r.name}<small>${r.symbol}${r.kind === 'fund' ? '・投資信託' : ''}</small></span><span class="chev">›</span></button>`)}
     ${!q && presets && presets.map((g) => html`<div key=${g.title} class="preset"><div class="ph">${g.title}</div><div class="row-chips wrap">${g.items.map((r) => html`<button key=${r.symbol} class="chip" onClick=${() => onPick(r)}>${r.nick || r.name}</button>`)}</div></div>`)}
   </div>`;
@@ -455,18 +455,18 @@ export function LotSheet({ lot, onClose }) {
   };
   const dirty = useDirty([sym?.symbol, side, date, qty, price, amt, acct, fee, cash]);
   const del = async (close) => {
-    if (!(await app.ask({ title: 'この売り買いを消しますか?', body: `${shortName(lot.name)} ${lot.date}`, ok: '消す', danger: true }))) return;
+    if (!(await app.ask({ title: 'この売り買いを消しますか?', body: `${shortName(lot.name)} ${lot.date}`, ok: 'この売り買いを消す', danger: true }))) return;
     await S.remove(lot.id);
     if (lot.cashTx) await S.remove(lot.cashTx);
     close();
     app.toast('消しました', () => { S.restore(lot.id); lot.cashTx && S.restore(lot.cashTx); });
   };
-  return html`<${Sheet} title=${editing ? '売り買いを直す' : side === 'sell' ? '売った' : '買った'} onClose=${onClose} full dirty=${dirty}
-    foot=${sym && ((close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>記録する${total ? `(${yen(total)})` : ''}</button>`)}>
+  return html`<${Sheet} title=${editing ? '売り買いを直す' : side === 'sell' ? '売却を記録' : '買付を記録'} onClose=${onClose} full dirty=${dirty}
+    foot=${sym && ((close) => html`<${SumRow} label=${side === 'sell' ? '売却の合計' : '買付の合計'} value=${yen(side === 'sell' ? total - 2 * (+fee || 0) : total)} />${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>売り買いを消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>${editing ? '直して保存する' : side === 'sell' ? '売却を記録する' : '買付を記録する'}</button>`)}>
     ${!sym ? html`<${SymbolSearch} onPick=${setSym} presets=${[{ title: '半導体', items: PRESET_SEMI }, { title: '投資信託', items: PRESET_FUNDS }]} />`
     : html`<div class="form">
-      <div class="picked"><b>${shortName(sym.name || qd?.name)}</b><small>${sym.symbol}</small>${!editing && html`<button class="text-btn" onClick=${() => setSym(null)}>変える</button>`}</div>
-      <${Seg} value=${side} onChange=${setSide} options=${[{ v: 'buy', label: '買った', color: 'var(--up)' }, { v: 'sell', label: '売った', color: 'var(--down)' }]} />
+      <div class="picked"><b>${shortName(sym.name || qd?.name)}</b><small>${sym.symbol}</small>${!editing && html`<button class="text-btn" onClick=${() => setSym(null)}>銘柄を選び直す</button>`}</div>
+      <${Seg} value=${side} onChange=${setSide} options=${[{ v: 'buy', label: '買付', color: 'var(--up)' }, { v: 'sell', label: '売却', color: 'var(--down)' }]} />
       <${Field} label="日付"><input type="date" value=${date} max=${today()} onChange=${(e) => setDate(e.target.value)} /></${Field}>
       ${fund ? html`
         <${Field} label="金額(円)" hint="投信は金額で買ったときはこちら。口数はその日の基準価額から計算します"><${NumInput} value=${amt} onChange=${setAmt} placeholder="例: 30000" suffix="円" /></${Field}>
@@ -548,11 +548,11 @@ export function PlanSheet({ plan, onClose }) {
     if (!sym || !+amount) return app.toast('ファンドと毎月の金額を入れてください');
     await S.save('plan', { ...draft, id: plan?.id || uid('p'), symbol: sym.symbol, name: sym.name });
     close();
-    app.toast(editing ? 'この予定で保存しました' : '積立を登録しました', editing ? () => S.save('plan', plan) : null);
+    app.toast(editing ? '積立の予定を保存しました' : '積立を登録しました', editing ? () => S.save('plan', plan) : null);
     refreshQuotes();
   };
   const del = async (close) => {
-    if (!(await app.ask({ title: 'この積立を消しますか?', body: '口数と評価額の計算からも外れます。やめただけなら「積立をやめた」を選んでください。', ok: '消す', danger: true }))) return;
+    if (!(await app.ask({ title: 'この積立を消しますか?', body: '口数と評価額の計算からも外れます。やめただけなら「積立をやめた」を選んでください。', ok: 'この積立を消す', danger: true }))) return;
     await S.remove(plan.id);
     close();
     app.toast('積立を消しました', () => S.restore(plan.id));
@@ -563,10 +563,10 @@ export function PlanSheet({ plan, onClose }) {
       <label class="check"><input type="checkbox" checked=${cash} onChange=${(e) => setCash(e.target.checked)} /> 毎月の積立を家計簿にも「投資へ」として自動で記録する(今月から)</label>
       ${editing && html`<label class="check"><input type="checkbox" checked=${stopped} onChange=${(e) => setStopped(e.target.checked)} /> 積立をやめた(持っている分はそのまま評価します)</label>`}</${React.Fragment}>`;
   return html`<${Sheet} title=${editing ? '積立の予定を変える' : '積立を登録'} onClose=${onClose} full dirty=${dirty}
-    foot=${sym && ((close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>${editing ? 'この予定で保存' : '登録する'}</button>`)}>
+    foot=${sym && ((close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>積立を消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>${editing ? '積立の予定を保存する' : '積立を登録する'}</button>`)}>
     ${!sym ? html`<${SymbolSearch} onPick=${setSym} placeholder="ファンド名・協会コード(例: 0331418A)" presets=${[{ title: 'よく使われる投資信託', items: PRESET_FUNDS }]} />`
     : html`<div class="form">
-      <div class="picked"><b>${sym.name}</b><small>${sym.symbol}</small>${!editing && html`<button class="text-btn" onClick=${() => setSym(null)}>変える</button>`}</div>
+      <div class="picked"><b>${sym.name}</b><small>${sym.symbol}</small>${!editing && html`<button class="text-btn" onClick=${() => setSym(null)}>銘柄を選び直す</button>`}</div>
       <${Field} label="毎月の金額"><${NumInput} value=${amount} onChange=${setAmount} placeholder="例: 30000" suffix="円" /></${Field}>
       ${editing && html`<div class="field"><span>いつから</span><${Radios} label="いつから" value=${when} onChange=${setWhen} options=${[{ v: first, label: `${mName(first)}分から` }, { v: second, label: `${mName(second)}分から` }, { v: 'other', label: '月を選ぶ' }]} />
         ${when === 'other' && html`<input type="month" value=${other} min=${first} onChange=${(e) => e.target.value && setOther(e.target.value < first ? first : e.target.value)} aria-label="変える月" />`}</div>`}
@@ -574,7 +574,7 @@ export function PlanSheet({ plan, onClose }) {
       <div class="field"><span>払い方</span><${Radios} label="払い方" value=${normPay(pay)} onChange=${setPay} options=${[{ v: 'カード', label: 'カード' }, { v: '口座引き落とし', label: '口座引き落とし' }]} /></div>
       ${later.length > 0 && html`<div class="field"><span>もう入っている変更</span>${later.map((c) => html`<div key=${c.from} class="fc-r"><span>${mName(ym(c.from))}分から 毎月${dLabel(c.day ?? plan.day)}</span><b class="num">${yen(c.amount)}</b><button class="btn small" onClick=${() => setChanges(changes.filter((x) => x !== c))}>取り消す</button></div>`)}</div>`}
       <div class="field"><span>これからの予定</span><${PlanForecast} plan=${draft} />${+from.slice(0, 4) > +today().slice(0, 4) && html`<${PlanForecast} plan=${draft} year=${from.slice(0, 4)} />`}</div>
-      ${editing ? html`<${Acc} id="plan-more" head="くわしい設定" note=${acct}>${more}</${Acc}>` : more}
+      ${editing ? html`<${Acc} id="plan-more" head="始めた日・口座・やめるとき" note=${acct}>${more}</${Acc}>` : more}
     </div>`}
   </${Sheet}>`;
 }
@@ -591,7 +591,7 @@ export function PlanBaseSheet({ plan, onClose }) {
     app.toast('口数を合わせました');
   };
   return html`<${Sheet} title="口数を合わせる" onClose=${onClose} dirty=${useDirty([units, cost, date])}
-    foot=${(close) => html`<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
+    foot=${(close) => html`<button class="btn primary wide" onClick=${() => save(close)}>口数を保存する</button>`}>
     <p class="muted">証券会社のアプリの「保有口数」と「取得金額(買付金額)」を入れると、その日までの分はこの数字を使い、それより後は積立日ごとに足していきます。</p>
     <div class="form">
       <${Field} label="この日の時点で"><input type="date" value=${date} max=${today()} onChange=${(e) => setDate(e.target.value)} /></${Field}>
@@ -622,18 +622,18 @@ export function WatchSheet({ item, onClose }) {
   };
   const dirty = useDirty([sym?.symbol, target, qty, memo]);
   const del = async (close) => {
-    if (!(await app.ask({ title: `${shortName(item.name)} を一覧から外しますか?`, ok: '外す', danger: true }))) return;
+    if (!(await app.ask({ title: `${shortName(item.name)} を一覧から外しますか?`, ok: '一覧から外す', danger: true }))) return;
     await S.remove(item.id);
     close();
     app.toast('外しました', () => S.restore(item.id));
   };
   return html`<${Sheet} title=${editing ? '買いたい株を直す' : '買いたい株・ウォッチに追加'} onClose=${onClose} full dirty=${dirty}
-    foot=${sym && ((close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>外す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`)}>
+    foot=${sym && ((close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>一覧から外す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>${editing ? '買いたい株を保存する' : '買いたい株に追加する'}</button>`)}>
     ${!sym ? html`<${SymbolSearch} onPick=${setSym} presets=${[{ title: '半導体の会社', items: PRESET_SEMI }, { title: '指数', items: [...PRESET_WATCH, { symbol: 'SOXX', name: '半導体ETF(SOXX)' }, { symbol: '^IXIC', name: 'ナスダック総合' }] }]} />`
     : html`<div class="form">
-      <div class="picked"><b>${shortName(sym.name || d?.name)}</b><small>${sym.symbol}${d?.cur != null ? `・いま ${usd ? '$' : ''}${d.cur.toLocaleString()}` : ''}</small>${!editing && html`<button class="text-btn" onClick=${() => setSym(null)}>変える</button>`}</div>
-      <${Field} label=${`買いたい値段(1株${usd ? '・ドル' : ''})`} hint="この値段まで下がったら知らせます(なくてもOK)"><${NumInput} value=${target} onChange=${setTarget} placeholder=${d?.cur ? String(Math.round(d.cur * 0.9)) : ''} suffix=${usd ? 'ドル' : '円'} /></${Field}>
-      <${Field} label="買う予定の株数(なくてもOK)" hint="日本株はふつう100株から。いくら要るかを出します"><${NumInput} value=${qty} onChange=${setQty} placeholder="例: 100" suffix="株" /></${Field}>
+      <div class="picked"><b>${shortName(sym.name || d?.name)}</b><small>${sym.symbol}${d?.cur != null ? `・いま ${usd ? '$' : ''}${d.cur.toLocaleString()}` : ''}</small>${!editing && html`<button class="text-btn" onClick=${() => setSym(null)}>銘柄を選び直す</button>`}</div>
+      <${Field} label=${`買いたい値段(1株${usd ? '・ドル' : ''})`} hint="この値段まで下がると、一覧の色が変わります(なくてもよい)"><${NumInput} value=${target} onChange=${setTarget} placeholder=${d?.cur ? String(Math.round(d.cur * 0.9)) : ''} suffix=${usd ? 'ドル' : '円'} /></${Field}>
+      <${Field} label="買う予定の株数(なくてもよい)" hint="日本株はふつう100株から"><${NumInput} value=${qty} onChange=${setQty} placeholder="例: 100" suffix="株" /></${Field}>
       <${Field} label="メモ(買いたい理由など)"><input value=${memo} onChange=${(e) => setMemo(e.target.value)} maxLength="40" placeholder="例: 決算のあとに下がったら" /></${Field}>
     </div>`}
   </${Sheet}>`;
@@ -663,7 +663,7 @@ export function CashSheet({ onClose }) {
     app.toast('手元のお金を合わせました');
   };
   return html`<${Sheet} title="手元のお金" onClose=${onClose} dirty=${!!v}
-    foot=${(close) => html`<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
+    foot=${(close) => html`<button class="btn primary wide" onClick=${() => save(close)}>残高を保存する</button>`}>
     <p class="muted">${conf.cashStart ? `アプリの計算ではいま ${yen(cur)}。銀行・財布・PayPayなどの実際の合計を入れると、差を「残高あわせ」として記録します(支出には数えません)。` : '銀行口座・財布・PayPayなどの、今の残高の合計を入れてください。ここから先は、記録した収入・支出・投資で自動で増減します(証券口座のお金は除く)。'}</p>
     <div class="form"><${Field} label="今の合計"><${NumInput} value=${v} onChange=${setV} placeholder=${cur != null ? String(cur) : '例: 250000'} suffix="円" /></${Field}></div>
   </${Sheet}>`;
@@ -677,7 +677,7 @@ export function GoalCard({ total, list, conf }) {
   const past = [1, 2, 3].map((i) => summary(list, addMonths(curKey, -i), conf));
   const monthlyInv = Math.round(sum(past, (p) => p.inv) / 3);
   if (!g?.amount) {
-    return html`<div class="sec flush"><button class="row" onClick=${() => app.open('goal')}><span class="rm"><span class="rt">貯める目標を決める</span><small>例: 旅行資金 30万円${monthlyInv ? `・いま毎月 約${yen(monthlyInv)} を投資中` : ''}</small></span><span class="chev">›</span></button></div>`;
+    return html`<div class="sec flush"><button class="row" onClick=${() => app.open('goal')}><span class="rm"><span class="rt">貯める目標を設定する</span><small>例: 旅行資金 30万円${monthlyInv ? `・いま毎月 約${yen(monthlyInv)} を投資中` : ''}</small></span><span class="chev">›</span></button></div>`;
   }
   const r = Math.max(0, Math.min(1, total / g.amount));
   const left = g.amount - total;
@@ -702,11 +702,11 @@ export function GoalSheet({ onClose }) {
     close();
     app.toast(+amount > 0 ? '目標を保存しました' : '目標をはずしました');
   };
-  return html`<${Sheet} title="貯める目標" onClose=${onClose} dirty=${useDirty([name, amount, date])} foot=${(close) => html`<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
+  return html`<${Sheet} title="貯める目標" onClose=${onClose} dirty=${useDirty([name, amount, date])} foot=${(close) => html`<button class="btn primary wide" onClick=${() => save(close)}>目標を保存する</button>`}>
     <div class="form">
-      <${Field} label="名前(なくてもOK)"><input value=${name} onChange=${(e) => setName(e.target.value)} placeholder="例: 旅行資金" /></${Field}>
+      <${Field} label="名前(なくてもよい)"><input value=${name} onChange=${(e) => setName(e.target.value)} placeholder="例: 旅行資金" /></${Field}>
       <${Field} label="めざす額" hint="総資産(手元のお金+投資の評価額)がこの額に届くまでを表示します。空にして保存すると、目標をはずせます"><${NumInput} value=${amount} onChange=${setAmount} placeholder="例: 1000000" suffix="円" /></${Field}>
-      <${Field} label="いつまでに(なくてもOK)"><input type="date" value=${date} onChange=${(e) => setDate(e.target.value)} /></${Field}>
+      <${Field} label="いつまでに(なくてもよい)"><input type="date" value=${date} onChange=${(e) => setDate(e.target.value)} /></${Field}>
     </div>
   </${Sheet}>`;
 }

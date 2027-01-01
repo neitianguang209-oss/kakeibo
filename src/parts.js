@@ -53,8 +53,8 @@ export function AllToggle({ ids, def = false }) {
   return html`<button class="text-btn all-toggle" onClick=${() => setOpens(ids, !any)}>${any ? 'ぜんぶ閉じる' : 'ぜんぶ開く'}</button>`;
 }
 
-// ---- カルーセル。次のカードの端・点・件数をいつも見せる。指でも ‹ › でも送れる
-// keys: カードの並び, at: いまの位置, onAt(i), render(key, i)。dots: { n, i } 点の数と位置, count: 件数の言葉
+// ---- カルーセル。次のカードの端・点をいつも見せる(何枚目かは読み上げだけ)。指でも ‹ › でも送れる
+// keys: カードの並び, at: いまの位置, onAt(i), render(key, i)。dots: { n, i } 点の数と位置, count: 読み上げる言葉
 export function Carousel({ keys, at, onAt, render, label, dots, count, children, cls = '' }) {
   const ref = useRef(null);
   const tm = useRef(0);
@@ -94,7 +94,7 @@ export function Carousel({ keys, at, onAt, render, label, dots, count, children,
     <div class="caro-f">
       <button class="caro-b" onClick=${() => move(-1)} disabled=${at <= 0} aria-label=${`前の${label}`}>‹</button>
       <span class="caro-i">${n.n <= 14 && html`<span class="dots" aria-hidden="true">${Array.from({ length: n.n }, (_, i) => html`<i key=${i} class=${i === n.i ? 'on' : ''}></i>`)}</span>`}
-      <span class="caro-n num" aria-live="polite">${count || `${keys.length}枚中 ${at + 1}`}</span></span>
+      <span class="sr" aria-live="polite">${count || `${keys.length}枚中 ${at + 1}`}</span></span>
       ${children}
       <button class="caro-b" onClick=${() => move(1)} disabled=${at >= keys.length - 1} aria-label=${`次の${label}`}>›</button>
     </div>
@@ -165,7 +165,7 @@ export function Track({ of, children }) {
 }
 
 // ---- 予算の残り。今月はじめて超えたときだけ、後ろの帯が1回ふくらむ(金額の文字は動かさない)
-export function BudgetLeft({ k, out, budget, isCur }) {
+export function BudgetLeft({ k, out, budget, isCur, onClick }) {
   const left = budget - out;
   const [dz, setDz] = useState(false);
   useEffect(() => {
@@ -177,7 +177,8 @@ export function BudgetLeft({ k, out, budget, isCur }) {
     return () => clearTimeout(t);
   }, [k, left < 0, isCur]);
   if (!budget) return null;
-  return html`<span class=${'bleft' + (left < 0 ? ' over' : '') + (dz ? ' dz' : '')}>${left >= 0 ? '予算 あと ' : '予算超過 '}<b class="num">${yen(Math.abs(left))}</b></span>`;
+  const inner = html`<span class=${'bleft' + (left < 0 ? ' over' : '') + (dz ? ' dz' : '')}>${left >= 0 ? '予算まであと ' : '予算超過 '}<b class="num">${yen(Math.abs(left))}</b></span>`;
+  return onClick ? html`<button class="bud-link" onClick=${onClick}>${inner}<span class="chev">›</span></button>` : inner;
 }
 
 // ---- 読み込み中の形

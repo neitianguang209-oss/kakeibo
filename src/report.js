@@ -1,4 +1,4 @@
-// レポート: 円グラフ → カテゴリ(その場で開く: 小分類 › 明細) → ふりかえり の順に見る。くわしいこと(推移・ヒント・見通し)は1段下の画面に
+// レポート: 円グラフ → カテゴリ(その場で開く: 小分類 › 明細) → 先月との比較 の順に見る。推移・見直し・見通しは1段下の画面に
 import React, { useState, useMemo, useRef } from 'react';
 import { html, useApp, Seg, Empty, PageHead, Bar } from './ui.js';
 import { Donut, Bars } from './charts.js';
@@ -36,7 +36,7 @@ function useRange(conf, list) {
   return { curKey, firstKey, allKeys: monthKeys(list, conf) };
 }
 
-// カテゴリ1行。押すとその場で開き、中に小分類と明細。「くわしく」で寄る
+// カテゴリ1行。押すとその場で開き、中に小分類と明細。いちばん下の行で、そのカテゴリの画面へ
 function CatBlock({ r, mode, color, tot, diff, inside, prevInside, conf, onZoom }) {
   const app = useApp();
   const [on, toggle] = useOpen(`c:${mode}:${r.cat}`);
@@ -47,7 +47,8 @@ function CatBlock({ r, mode, color, tot, diff, inside, prevInside, conf, onZoom 
       <span class="rm"><span class="rt">${r.cat}${diff != null && Math.abs(diff) >= 100 && html`<small class=${'mdiff ' + (diff > 0 ? 'up' : 'dn')}>${diff > 0 ? '+' : '−'}${short(Math.abs(diff))}</small>`}</span>${!on && top && html`<small class="what">${top}</small>`}<span class="share"><i style=${{ width: `${(r.amount / (tot || 1)) * 100}%`, background: color }}></i></span></span>
       <span class="rv"><b class="num">${yen(r.amount)}</b><em class="num">${((r.amount / (tot || 1)) * 100).toFixed(1)}%</em></span><${Chev} open=${on} /></button>
     <${Fold} open=${on}>${() => html`<div class="cat-in"><${GenreRows} rows=${inside} total=${r.amount} prev=${prevInside?.()} mode=${mode} cat=${r.cat} onZoom=${(k, el) => onZoom(r.cat, el, k)} />
-      <div class="cat-b"><button class="btn small" onClick=${(e) => onZoom(r.cat, e.currentTarget)}>${r.cat}をくわしく ›</button><button class="btn small ghost" onClick=${() => app.open('group', { cat: r.cat, mode })}>分け方</button></div></div>`}</${Fold}>
+      <button class="row in-row" onClick=${(e) => onZoom(r.cat, e.currentTarget)}><span class="rm">${r.cat}の推移と記録</span><span class="chev">›</span></button>
+      <button class="row in-row" onClick=${() => app.open('group', { cat: r.cat, mode })}><span class="rm">${r.cat}の分け方を変える</span><span class="chev">›</span></button></div>`}</${Fold}>
   </div>`;
 }
 
@@ -103,7 +104,7 @@ export function Report({ year = false }) {
   const modes = [['out', '支出', s.out], ['in', '収入', s.in], ['inv', '投資', s.inv]];
 
   return html`<div class="page report">
-    <${Bar} right=${year ? html`<button class="icon-btn" onClick=${() => setView('month')} aria-label="月に寄る"><${Icon} k="near" size="22" /></button>` : html`<button class="icon-btn far-btn" onClick=${() => setView('year')} aria-label="引いて12か月を見る"><${Icon} k="far" size="22" /></button>`}>
+    <${Bar} right=${year ? html`<button class="icon-btn" onClick=${() => setView('month')} aria-label="月を開く"><${Icon} k="near" size="22" /></button>` : html`<button class="icon-btn far-btn" onClick=${() => setView('year')} aria-label="12か月の一覧を開く"><${Icon} k="far" size="22" /></button>`}>
       <${Seg} label="期間" value=${view} onChange=${setView} options=${[{ v: 'week', label: '週' }, { v: 'month', label: '月' }, { v: 'year', label: '年' }, { v: 'all', label: '全期間' }]} /></${Bar}>
     <${Track} of=${head}><span>${title}の${word} <b class="num">${yen(tot)}</b></span>${isM && mode === 'out' && budget > 0 ? html`<${BudgetLeft} k=${key} out=${s.out} budget=${budget} />` : ''}${done && prevS && html`<span class="trk-x">${isM ? '前月' : '前の週'}比 <b class="num">${dAll > 0 ? '+' : dAll < 0 ? '−' : '±'}${yen(Math.abs(dAll))}</b></span>`}</${Track}>
 
@@ -111,9 +112,9 @@ export function Report({ year = false }) {
     ${isM && html`<${PeriodCards} keys=${allKeys} k=${key} onKey=${(k) => set({ key: k })} mode=${mode} onMode=${(m) => set({ mode: m })} conf=${conf} list=${list} />`}
     ${view === 'week' && html`<${PeriodCards} kind="week" keys=${wks} k=${wk} onKey=${(k) => set({ wk: k })} mode=${mode} onMode=${(m) => set({ mode: m })} conf=${conf} list=${list} />`}
     ${(year || view === 'all') && html`<div class="mcard on solo">
-      <div class="mc-h"><b>${year ? `${yr}年の俯瞰` : '全期間'}</b>${year ? html`<${Pick} label="年" noAll value=${String(yr)} options=${years.map((v) => ({ v, label: v + '年' }))} onChange=${(v) => set({ yr: +v })} />` : html`<small>${+firstKey.slice(0, 4)}年${+firstKey.slice(5)}月〜いま</small>`}</div>
-      <div class="mc-3" role="radiogroup" aria-label="見るお金">${modes.map(([v, l, a]) => html`<button key=${v} role="radio" aria-checked=${mode === v} class=${mode === v ? 'on' : ''} onClick=${() => set({ mode: v })}><small>${l}</small><b class=${'num ' + v}>${yen(a)}</b></button>`)}</div>
-      <div class="mc-f"><span>収支 <b class=${'num ' + (s.in - s.out >= 0 ? 'in' : 'out')}>${yen(s.in - s.out, true)}</b></span><span>月の平均 支出 <b class="num">${yen(s.out / months)}</b></span></div></div>`}
+      <div class="mc-h"><b>${year ? `${yr}年の合計` : '全期間の合計'}</b>${year ? html`<${Pick} label="年" noAll value=${String(yr)} options=${years.map((v) => ({ v, label: v + '年' }))} onChange=${(v) => set({ yr: +v })} />` : html`<small>${+firstKey.slice(0, 4)}年${+firstKey.slice(5)}月〜いま</small>`}</div>
+      <div class="mc-3" role="radiogroup" aria-label="見るお金">${modes.map(([v, l, a]) => html`<button key=${v} role="radio" aria-checked=${mode === v} class=${(v === 'out' ? 'mc-o' : '') + (mode === v ? ' on' : '')} onClick=${() => set({ mode: v })}><small>${l}</small><b class=${'num ' + v}>${yen(a)}</b></button>`)}<span><small>収支</small><b class=${'num ' + (s.in - s.out >= 0 ? 'in' : 'out')}>${yen(s.in - s.out, true)}</b></span></div>
+      <div class="mc-f"><span>月の平均 支出 <b class="num">${yen(s.out / months)}</b></span></div></div>`}
     </div>
 
     <div class="pan-body">
@@ -121,26 +122,23 @@ export function Report({ year = false }) {
       <${TopCats} s=${s} conf=${conf} months=${months} year=${yr} at=${mem.top || 0} onAt=${(i) => set({ top: i })} onZoom=${(c, el) => app.go(['cat', 'out', encodeURIComponent(c), s.start, s.end].join('/'), 'in', el)} />
       <h4 class="grp">${yr}年の${word}の内訳</h4>`}
     ${rows.length ? html`
-      <div class="donut-wrap"><${Donut} key=${mode} id=${`d:${view}:${title}:${mode}`} data=${donut} size=${270} thick=${60} labels value=${tot} fmt=${yen} sub=${word} note="押すと寄る" onPick=${(k, el) => k && zoom(k, el)} /></div>
-      ${mode !== 'inv' && html`<div class="tools"><span class="muted-s">行を押すと、その場で中身が開きます</span><${AllToggle} ids=${rows.map((r) => `c:${mode}:${r.cat}`)} /></div>`}
+      <div class="donut-wrap"><${Donut} key=${mode} id=${`d:${view}:${title}:${mode}`} data=${donut} size=${270} thick=${60} labels value=${tot} fmt=${yen} sub=${word} onPick=${(k, el) => k && zoom(k, el)} /></div>
+      ${mode !== 'inv' && html`<div class="tools end"><${AllToggle} ids=${rows.map((r) => `c:${mode}:${r.cat}`)} /></div>`}
       <div class=${'sec flush' + listGrow} ref=${listRef}>${rows.map((r, i) => (mode === 'inv'
         ? html`<button key=${r.cat} class="row cat-row" onClick=${(e) => zoom(r.cat, e.currentTarget)}><span class="ri"><${CatIcon} id="積立" conf=${conf} /></span><span class="rm"><span class="rt">${r.cat}</span><span class="share"><i style=${{ width: `${(r.amount / (tot || 1)) * 100}%`, background: colorOf(r, i) }}></i></span></span><span class="rv"><b class="num">${yen(r.amount)}</b><em class="num">${((r.amount / (tot || 1)) * 100).toFixed(1)}%</em></span><span class="chev">›</span></button>`
         : html`<${CatBlock} key=${r.cat} r=${r} mode=${mode} color=${colorOf(r, i)} tot=${tot} diff=${done ? r.amount - prevOf(r.cat) : null} inside=${byCatGenres.get(r.cat) || []} prevInside=${prevS && (() => genres(prevS.list.filter((t) => t.type === mode && catName(t) === r.cat)))} conf=${conf} onZoom=${zoom} />`))}</div>`
-      : html`<${Empty} title=${`この期間の${word}はまだありません`}>${isM && key === curKey && html`<button class="btn" onClick=${() => app.go('input')}>記録する</button>`}</${Empty}>`}
+      : html`<${Empty} title=${`この期間の${word}はまだありません`}>${isM && key === curKey && html`<button class="btn" onClick=${() => app.go('input')}>入力画面を開く</button>`}</${Empty}>`}
     ${isM && html`<${ReviewCard} s=${s} conf=${conf} list=${list} /><${WeekReviews} key=${key} s=${s} list=${list} conf=${conf} at=${mem.rw?.[key]} onAt=${(i) => set({ rw: { [key]: i } })} />`}
-    ${view === 'week' && html`<h4 class="grp">週のふりかえり</h4><section class="card"><${WeekCard} d=${wk} list=${list} conf=${conf} bare /></section>`}
+    ${view === 'week' && html`<h4 class="grp">この週の集計</h4><section class="card"><${WeekCard} d=${wk} list=${list} conf=${conf} bare /></section>`}
 
-    <h4 class="grp">もっとくわしく</h4>
+    <h4 class="grp">そのほかの集計</h4>
     <div class="sec flush">
       ${link('レビュー履歴(週・月)', 'reviews')}
       ${link('ジャンル別', 'genre', noSub ? `ジャンルなし ${noSub}件` : '')}
-      ${link('お金の使い方のくせ', 'habits')}
-      ${link('ジャンルを振り分ける', 'sort')}
+      ${link('支出の傾向', 'habits')}
       ${link('月ごとの推移', 'trend')}
-      ${link('予算', 'budget', budget > 0 && isM ? (budget - s.out >= 0 ? `あと ${yen(budget - s.out)}` : `${yen(s.out - budget)} 超過`) : '')}
       ${link('買ったもの', 'items', itemN ? `内訳つき ${itemN}件` : '')}
-      ${link('固定費・サブスク', 'recs', s.fixed ? yen(s.fixed) : '')}
-      ${isM && link('見直しのヒント', 'tips', tips.length ? `${tips.length}件` : '')}
+      ${isM && link('支出の見直し', 'tips', tips.length ? `${tips.length}件` : '')}
       ${isM && link(`${+next.key.slice(5)}月の見通し`, 'forecast', next.fixedOut + next.variable ? yen(next.fixedOut + next.variable) : '')}
     </div>
     <p class="fine">投資は、積立日が来た分と、手で「投資へ」と記録した分の合計です。支出にはふくめず、収支は「収入 − 支出」です。</p>
@@ -201,17 +199,17 @@ export function CatPage({ mode, cat, start, end, sub0 }) {
       <div class="deltas">
         ${pickSub && html`<span>${cat}の <b class="num">${Math.round((subTotal / (total || 1)) * 100)}%</b></span>`}
         ${!pickSub && oneMonth && avg > 0 && html`<span>前の3か月の平均<b class="num">${yen(avg)}</b>(${pct((total - avg) / avg, 0)})</span>`}
-        ${!pickSub && oneMonth && budget > 0 && html`<span>予算 ${yen(budget)}<b class=${'num ' + (budget < total ? 'out' : '')}>${budget >= total ? `あと ${yen(budget - total)}` : `${yen(total - budget)} 超過`}</b></span>`}
+        ${!pickSub && oneMonth && budget > 0 && html`<span>予算 ${yen(budget)}<b class=${'num ' + (budget < total ? 'warn-t' : '')}>${budget >= total ? `あと ${yen(budget - total)}` : `${yen(total - budget)} 超過`}</b></span>`}
       </div></div>
     <section class="card">
       <${Bars} id=${`cb:${base}:${pickSub || ''}:${pickTag || ''}`} labels=${keys.map((k) => +k.slice(5) + '月')} height=${150} fmt=${(v, full) => (full ? yen(v) : short(v))}
         series=${[{ key: 'v', label: [cat, pickSub, pickTag].filter(Boolean).join(' › '), color: catInfo(cat, conf).color, values: vals }]} />
     </section>
-    ${!pickSub && bySub.length > 0 && html`${bySub.length > 1 && html`<div class="donut-wrap"><${Donut} id=${'cd:' + base} data=${bySub.map((g, i) => ({ key: g.k, label: g.k, value: g.a, color: genreColor(g.k, i), fmt: yen(g.a) }))} size=${230} thick=${48} labels value=${total} fmt=${yen} sub=${cat} note="押すと寄る" onPick=${chooseSub} /></div>`}
+    ${!pickSub && bySub.length > 0 && html`${bySub.length > 1 && html`<div class="donut-wrap"><${Donut} id=${'cd:' + base} data=${bySub.map((g, i) => ({ key: g.k, label: g.k, value: g.a, color: genreColor(g.k, i), fmt: yen(g.a) }))} size=${230} thick=${48} labels value=${total} fmt=${yen} sub=${cat} onPick=${chooseSub} /></div>`}
       <div class="tools"><button class="text-btn" onClick=${() => app.open('group', { cat, mode })}>分け方を変える</button><${AllToggle} ids=${bySub.map((g) => genreId(mode, cat, g.k))} /></div>
       <div class="sec flush"><${GenreRows} rows=${bySub} total=${total} prev=${prevK && genres(list.filter((t) => of(t) && t.date >= prevK.start && t.date <= prevK.end))} mode=${mode} cat=${cat} onZoom=${chooseSub} /></div>
       ${bySub.some((g) => g.k === NONE) && html`<button class="row in-more" onClick=${() => app.go('sort/' + encodeURIComponent(cat), 'in')}><span class="rm"><span class="rt">まだ分けていない記録を振り分ける</span></span><span class="chev">›</span></button>`}
-      ${guessed > 0 && html`<p class="fine">ジャンルのない記録 ${guessed}件は、内容から推し量って分けています。ちがうときは、記録を開いて押すだけで直せます。</p>`}`}
+      ${guessed > 0 && html`<p class="fine">ジャンルのない記録 ${guessed}件は、内容から推し量って分けています。記録を開くと直せます。</p>`}`}
     ${hasTag && html`<h4 class="grp">${pickSub}のタグ</h4><div class="sec flush">${byTag.map((x) => html`<button key=${x.k || 'none'} class=${'row sub-row' + (pickTag === x.k ? ' on' : '')} aria-pressed=${pickTag === x.k} onClick=${() => setPickTag(pickTag === x.k ? null : x.k)}>
       <span class="rm"><span class="rt">${x.k || 'タグなし'}</span><small>${x.n}件</small></span>
       <span class="rv"><b class="num">${yen(x.a)}</b><em class="num">${((x.a / (subTotal || 1)) * 100).toFixed(1)}%</em></span></button>`)}</div>
@@ -227,7 +225,7 @@ export function CatPage({ mode, cat, start, end, sub0 }) {
       <div class="day-h"><span>${d.slice(0, 4)}年${md(d).replace('/', '月')}日(${mdw(d).slice(-2, -1)})</span></div>
       ${l.map((t) => html`<${TxRow} key=${t.id} t=${t} conf=${conf} />`)}</div>`) : html`<div class="day-group">${shown.slice(0, limit).map((t) => html`<${TxRow} key=${t.id} t=${t} conf=${conf} dated />`)}</div>`}</div>
     ${rows.length > 0 && !shown.length && html`<p class="muted center">この条件に合う記録はありません</p>`}
-    ${shown.length > limit && html`<button class="text-btn" onClick=${() => setLimit(limit + 200)}>もっと見る(あと${shown.length - limit}件)</button>`}
+    ${shown.length > limit && html`<button class="text-btn" onClick=${() => setLimit(limit + 200)}>あと${shown.length - limit}件を表示</button>`}
     ${!rows.length && html`<${Empty} title="この期間の記録はありません" />`}
     <div class="bottom-space"></div>
   </div>`;
@@ -249,14 +247,17 @@ export function TrendPage() {
   return html`<div class="page trend">
     <${PageHead} title="月ごとの推移" />
     <${Seg} label="期間" value=${span} onChange=${(v) => { setSpan(v); setPick(null); }} options=${[{ v: 6, label: '6か月' }, { v: 12, label: '1年' }, { v: 0, label: '年ごと' }]} />
-    <${Totals} title=${span ? `${span === 12 ? '1年' : '6か月'}の合計` : '全期間の合計'} s=${{ in: sum(ms, (x) => x.in), out: sum(ms, (x) => x.out), inv: sum(ms, (x) => x.inv) }} />
+    <${Totals} title=${span ? `${span === 12 ? '1年' : '6か月'}の支出` : '全期間の支出'} s=${{ in: sum(ms, (x) => x.in), out: sum(ms, (x) => x.out), inv: sum(ms, (x) => x.inv) }} />
     <section class="card">
       <${Bars} id=${'trend:' + span} labels=${cols.map(label)} fmt=${(v, full) => (full ? yen(v) : short(v))}
         series=${[{ key: 'in', label: '収入', color: 'var(--inc)', values: cols.map((x) => x.in) }, { key: 'out', label: '支出', color: 'var(--out)', values: cols.map((x) => x.out) }, { key: 'inv', label: '投資', color: 'var(--c-inv)', values: cols.map((x) => x.inv) }]}
         picked=${pick} onPick=${(i) => setPick(pick === i ? null : i)} />
       <div class="table-mini">
-        <div class="tm-h"><span></span><span>収入</span><span>支出</span><span>残せた</span></div>
-        ${cols.slice().reverse().map((x) => html`<button key=${x.key} class="tm-r" style=${{ width: '100%' }} onClick=${() => { if (!span) return; mem.view = 'month'; mem.key = x.key; app.go('report', 'in'); }}><span>${label(x)}</span><span class="num">${short(x.in)}</span><span class="num">${short(x.out)}</span><span class=${'num ' + (x.in - x.out >= 0 ? 'in' : 'out')}>${x.in ? Math.round(((x.in - x.out) / x.in) * 100) + '%' : '—'}</span></button>`)}
+        <div class="tm-h"><span></span><span>収入</span><span>支出</span><span>残った割合</span><span></span></div>
+        ${cols.slice().reverse().map((x) => {
+          const inner = html`<${React.Fragment}><span>${label(x)}</span><span class="num">${short(x.in)}</span><span class="num">${short(x.out)}</span><span class=${'num ' + (!x.in ? '' : x.in - x.out >= 0 ? 'in' : 'out')}>${x.in ? Math.round(((x.in - x.out) / x.in) * 100) + '%' : '—'}</span></${React.Fragment}>`;
+          return span ? html`<button key=${x.key} class="tm-r" onClick=${() => { mem.view = 'month'; mem.key = x.key; app.go('report', 'in'); }}>${inner}<span class="chev">›</span></button>` : html`<div key=${x.key} class="tm-r">${inner}<span></span></div>`;
+        })}
       </div>
     </section>
     ${span > 0 && html`<${CatMonthTable} keys=${keys} list=${list} conf=${conf} />`}
@@ -264,7 +265,7 @@ export function TrendPage() {
   </div>`;
 }
 
-// ---- 見直しのヒント
+// ---- 支出の見直し(数字の根拠つき)
 export function TipsPage() {
   const app = useApp();
   const conf = getConf();
@@ -285,10 +286,13 @@ export function TipsPage() {
     window.open('https://claude.ai/new?q=' + encodeURIComponent(text), '_blank');
   };
   return html`<div class="page tips">
-    <${PageHead} title="見直しのヒント" />
-    ${tips.length ? html`<div class="sec">${tips.map((x) => html`<button key=${x.k} class="tip-row" onClick=${() => (x.tx ? app.edit(S.getOne(x.tx)) : x.go && app.go(x.go))}><span class="ti">${x.icon}</span><span><b>${x.title}</b><small>${x.body}</small></span>${x.save ? html`<em class="save">−${short(x.save)}</em>` : null}</button>`)}</div>`
-      : html`<${Empty} title="いまはヒントがありません" body="記録が1〜2か月たまると、いつもより増えたもの・小さな出費の積み重ねなどを知らせます。" />`}
-    <button class="btn wide" onClick=${askClaude}>Claudeに来月の節約を相談する</button>
+    <${PageHead} title="支出の見直し" />
+    ${tips.length ? html`<div class="sec">${tips.map((x) => {
+      const inner = html`<span class="tip-m"><b>${x.title}</b><small>${x.body}</small></span>`;
+      return x.tx || x.go ? html`<button key=${x.k} class="tip-row" onClick=${() => (x.tx ? app.edit(S.getOne(x.tx)) : app.go(x.go))}>${inner}<span class="chev">›</span></button>` : html`<div key=${x.k} class="tip-row">${inner}</div>`;
+    })}</div>`
+      : html`<${Empty} title="いまは見直すものがありません" body="1〜2か月分の記録が入ると、平均より増えた分類などがここに出ます。" />`}
+    <button class="btn wide" onClick=${askClaude}>Claudeを開いて節約を相談する</button>
     <div class="bottom-space"></div>
   </div>`;
 }
@@ -307,8 +311,8 @@ export function ForecastPage() {
       ${next.fixedIn > 0 && html`<div><span>決まっている収入</span><b class="num in">${yen(next.fixedIn)}</b></div>`}
     </div></section>
     ${next.items.length > 0 && html`<div class="sec">${next.items.filter((i) => (i.rec.type || 'out') === 'out').map((i, k) => html`<div key=${k} class="row"><span class="ri"><${CatIcon} id=${i.rec.cat} conf=${conf} /></span><span class="rm"><span class="rt">${i.rec.name}</span><small>${md(i.date)}${(+i.rec.every || 1) === 12 ? '・年1回' : (+i.rec.every || 1) === 2 ? '・2か月ごと' : ''}${i.rec.variable ? '・金額は目安' : ''}</small></span><b class="num">${yen(i.amount)}</b></div>`)}</div>`}
-    ${!next.items.length && html`<p class="muted">家賃・サブスク・ボイトレなど毎月決まった支払いを登録すると、来月いくら出ていくかが分かります。</p>`}
-    <button class="text-btn" onClick=${() => app.go('recs')}>固定費・サブスクを登録する ›</button>
+    ${!next.items.length && html`<p class="muted">固定費を登録すると、決まっている支出の一覧がここに出ます。</p>`}
+    <div class="sec"><button class="row" onClick=${() => app.go('recs')}><span class="rm"><span class="rt">固定費・サブスク</span></span><span class="chev">›</span></button></div>
     <div class="bottom-space"></div>
   </div>`;
 }

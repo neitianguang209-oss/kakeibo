@@ -29,6 +29,10 @@ export function getQuotes(range = '1y') {
 }
 const inflight = {};
 export const quoteState = { err: false }; // 直前の取り寄せに失敗したか(前回の値は残す)
+// 1度でも取り寄せを試した銘柄。まだのものだけ「読み込み中」の枠を出す(取れなかったものは「—」)
+const tried = new Set();
+const mark = (kind, syms) => syms.forEach((s) => tried.add(kind + ':' + s));
+export const waiting = (kind, sym) => !!getKey() && !tried.has(kind + ':' + sym);
 export async function loadQuotes(symbols, range = '1y', force = false) {
   if (!getKey()) return bucket(range);
   const b = bucket(range);
@@ -49,11 +53,12 @@ export async function loadQuotes(symbols, range = '1y', force = false) {
           else if (b[s]) b[s]._err = v?.error;
         }
         quoteState.err = false;
+        mark('q', need);
         persist(range);
         emit();
         return b;
       })
-      .catch(() => { quoteState.err = true; emit(); return b; })
+      .catch(() => { quoteState.err = true; mark('q', need); emit(); return b; })
       .finally(() => delete inflight[key]);
   }
   return inflight[key];
@@ -100,10 +105,9 @@ export async function loadEarnings(symbols, force = false) {
     .then((r) => {
       for (const [s, v] of Object.entries(r || {})) if (!v?.error) e[s] = { next: null, ...(v || {}), _at: Date.now() };
       try { lsSet(LE, JSON.stringify(e)); } catch { /* いっぱい */ }
-      emit();
     })
     .catch(() => {})
-    .finally(() => { earnBusy = null; });
+    .finally(() => { earnBusy = null; mark('earn', need); emit(); });
   await earnBusy;
   return e;
 }
@@ -124,8 +128,9 @@ export async function loadProfiles(symbols) {
     const r = await fn('profile', { symbols: need }, 40000);
     for (const [s, v] of Object.entries(r || {})) if (v?.industry) pr[s] = { ...v, _at: Date.now() };
     try { lsSet(LP, JSON.stringify(pr)); } catch { /* いっぱい */ }
-    emit();
   } catch { /* 次の機会に */ }
+  mark('prof', need);
+  emit();
   return pr;
 }
 
@@ -147,8 +152,9 @@ export async function loadDividends(symbols) {
     const r = await fn('dividends', { symbols: need }, 40000, 'kakeibo-div');
     for (const [s, v] of Object.entries(r || {})) if (v && !v.error) d[s] = { ...v, _at: Date.now() };
     try { lsSet(LD, JSON.stringify(d)); } catch { /* いっぱい */ }
-    emit();
   } catch { /* 次の機会に */ }
   divBusy = false;
+  mark('div', need);
+  emit();
   return d;
 }
