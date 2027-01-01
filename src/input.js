@@ -1,11 +1,14 @@
 // 入力: 1件の記録(電卓つき)・レシートをAIで読む・ほかのアプリの記録を貼り付けて取り込む
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { html, Sheet, Seg, Keypad, evalExpr, useApp } from './ui.js';
+import { html, Sheet, Seg, Keypad, evalExpr, useApp, Bar, useDirty, useDraft } from './ui.js';
+import { Radios, Skel } from './parts.js';
+import { Meter } from './charts.js';
+import { markFlash } from './motion.js';
 import * as S from './store.js';
 import { fn, getKey, lsGet, lsSet } from './api.js';
 import { catList, catInfo, guessCat, INV_CATS, today, addDays, yen, uid, mdw, fold, vibrate, periodKeyOf, PAY, subsOf, tagsOf, tagKey, IN_IDS } from './util.js';
 import { Totals } from './records.js';
-import { txs, memoHistory, getConf, summary, insights } from './calc.js';
+import { txs, memoHistory, getConf, sumOf, insights } from './calc.js';
 import { guessSub, subHistory } from './genre.js';
 import { TxRow } from './home.js';
 import { ItemsSheet, ItemRows, cleanItems, itemsSum } from './items.js';
@@ -34,7 +37,11 @@ const TYPES = [
   { v: 'out', label: '支出', color: 'var(--accent)' },
   { v: 'in', label: '収入', color: 'var(--c-in)' },
   { v: 'inv', label: '投資へ', color: 'var(--c-inv)' },
+  { v: 'move', label: '口座間の移動', color: 'var(--c-cash)' },
 ];
+// 上の切りかえは 支出 / 収入 / 振替。振替の中に「投資へ」と「口座間の移動」
+const TOPS = [TYPES[0], TYPES[1], { v: 'tr', label: '振替', color: 'var(--c-inv)' }];
+const isTr = (t) => t === 'inv' || t === 'move';
 
 const lastCatOf = (type) => lsGet('kakeibo:lastcat:' + type) || null;
 // 支払い方法は前回のものを引き継ぐ(「選ばない」で記録したら、次も選ばないまま)
@@ -131,7 +138,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   const kpRef = useRef(null);
   useEffect(() => {
     if (!kp) return;
-    if (page) midRef.current?.scrollTo({ top: 0 });
+    if (page) { midRef.current?.scrollTo({ top: 0 }); midRef.current?.querySelector('.afield')?.scrollIntoView({ block: 'nearest' }); } // 小さい画面でも、打っている金額が見えるように
     else setTimeout(() => kpRef.current?.scrollIntoView({ block: 'end' }), 30);
   }, [kp]);
   const [cont, setCont] = useState(false);
@@ -139,6 +146,10 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   const [showReceipt, setShowReceipt] = useState(false);
   const [items, setItems] = useState(init.items || []);
   const [sub, setSub] = useState(null); // 'more' | 'items' | 'pick'
+  const [fromId, setFromId] = useState(init.fromId || '');
+  const [toPick, setToId] = useState(init.toId ?? (init.type === 'move' ? '' : null)); // null = まだ選んでいない(最初の預金口座にする)
+  const toId = toPick ?? (S.all('asset').find((a) => (a.group || 'cash') === 'cash')?.id || '');
+  const noInv = !isTr(type);
   const all = useMemo(() => txs(), [S.getVersion()]);
   const hist = useMemo(() => memoHistory(all), [all]);
   const sHist = useMemo(() => subHistory(all), [all]);
@@ -151,7 +162,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
     for (const t of all) if (t.date >= since && !t.rec) m.set(t.cat, (m.get(t.cat) || 0) + 1);
     return m;
   }, [all]);
-  const baseCats = type === 'inv' ? INV_CATS : catList(type, conf);
+  const baseCats = type === 'move' ? [] : type === 'inv' ? INV_CATS : catList(type, conf);
   const cats = [...baseCats].map((c, i) => ({ ...c, i })).sort((a, b) => (conf.catSort === 'fixed' ? 0 : (usage.get(b.id) || 0) - (usage.get(a.id) || 0)) || a.i - b.i);
   const LIMIT = 11;
   const shownCats = moreCats || cats.length <= LIMIT + 1 ? cats : (() => { const top = cats.slice(0, LIMIT); const picked = cats.find((c) => c.id === cat); if (picked && !top.some((c) => c.id === cat)) top[LIMIT - 1] = picked; return top; })();
@@ -183,13 +194,13 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   }, [memo]);
   // ジャンルを、内容・前の記録から自動で選ぶ(自分で選んだら、そちらが優先)
   useEffect(() => {
-    if (subTouched || editing || type === 'inv' || !cat) return;
+    if (subTouched || editing || !noInv || !cat) return;
     const g = guessSub({ cat, memo, store: more.store, items }, sHist, conf);
     setSubcat0(g ? g.sub : '');
     if (g?.tags?.length) setTags(g.tags);
   }, [memo, cat]);
   useEffect(() => {
-    if (!cats.some((c) => c.id === cat)) { const l = lastCatOf(type); setCat(l && cats.some((c) => c.id === l) ? l : null); setSubcat0(''); setTags([]); }
+    if (type !== 'move' && !cats.some((c) => c.id === cat)) { const l = lastCatOf(type); setCat(l && cats.some((c) => c.id === l) ? l : null); setSubcat0(''); setTags([]); }
   }, [type]);
 
   // 前の記録・よく使う記録を、そのまま入れる
@@ -206,15 +217,28 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
     setItems(x.items || []);
   };
 
+  // 書きかけ: 窓は外を押しても消えない。入力画面は、タブを移っても・アプリが閉じても残る
+  const presetKey = editing ? '' : JSON.stringify(preset);
+  const now = { type, expr, memo, date, cat, catTouched, subcat, subTouched, tags, items, more: { ...more, photos: more.photos.filter((p) => !p.fresh) }, fromId, toId, p: presetKey };
+  const changed = useDirty([type, expr, memo, date, catTouched && cat, subTouched && subcat, items, more, type === 'move' && [fromId, toPick]]);
+  const dirty = page ? !!(expr || memo.trim() || items.length || more.store || more.note || more.photos.length) : changed;
+  const draft = useDraft(page ? 'entry' : editing ? 'tx:' + tx.id : 'new', dirty, now, (d) => {
+    if (d.p !== presetKey) return;
+    setType(d.type); setExpr(d.expr); setMemo(d.memo); setDate(page && !d.expr ? today() : d.date); setCat(d.cat); setCatTouched(d.catTouched); setSubcat0(d.subcat); setSubTouched(d.subTouched); setTags(d.tags || []); setItems(d.items || []); setMore(d.more); setFromId(d.fromId || ''); setToId(d.toId ?? null);
+  }, page);
+  const clear = () => { setExpr(''); setMemo(''); setItems([]); setSubcat0(''); setTags([]); setKp(false); setMore((m) => moreOf({ pay: m.pay })); setCatTouched(false); setSubTouched(false); };
+
   const doSave = async (close) => {
     if (!amount) { setKp(true); return app.toast('金額を入れてください'); }
-    const useCat = cat || (type === 'in' ? 'その他収入' : type === 'inv' ? 'その他投資' : 'その他');
+    if (type === 'move' && fromId === toId) return app.toast('「どこから」と「どこへ」に、ちがう口座を選んでください');
+    const useCat = type === 'move' ? '口座間の移動' : cat || (type === 'in' ? 'その他収入' : type === 'inv' ? 'その他投資' : 'その他');
     const id = tx?.id || uid('t');
     const rec = { ...(tx || {}), ...(preset.symbol ? { symbol: preset.symbol } : {}), id, type, amount: Math.abs(amount), cat: useCat, date, memo: memo.trim(), pay: type === 'out' ? more.pay : '', t: tx?.t || Date.now(), src: tx?.src || 'manual' };
     delete rec.pending;
-    if (type !== 'inv' && subcat) rec.sub = subcat;
+    for (const [k, v] of [['fromId', fromId], ['toId', toId]]) { if (type === 'move' && v) rec[k] = v; else delete rec[k]; }
+    if (noInv && subcat) rec.sub = subcat;
     else delete rec.sub;
-    if (type !== 'inv' && tags.length) rec.tags = tags;
+    if (noInv && tags.length) rec.tags = tags;
     else delete rec.tags;
     const its = type === 'out' ? cleanItems(items, useCat) : [];
     if (its.length) rec.items = its;
@@ -224,44 +248,40 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
       if (v.length) rec[k] = v;
       else delete rec[k];
     }
+    markFlash(id);
     await S.save('tx', rec);
-    if (type !== 'inv') rememberTags(useCat, subcat, tags);
-    if (cat) lsSet('kakeibo:lastcat:' + type, cat);
+    if (noInv) rememberTags(useCat, subcat, tags);
+    if (cat && type !== 'move') lsSet('kakeibo:lastcat:' + type, cat);
     if (type === 'out' && !editing) lsSet('kakeibo:lastpay', more.pay);
     vibrate(12);
     const done = `${useCat} ${yen(amount)} を記録`;
     if ((cont || page) && !editing) {
       setCount((c) => c + 1);
-      setExpr('');
-      setMemo('');
-      setItems([]);
-      setSubcat0('');
-      setTags([]);
-      setKp(false);
-      setMore((m) => moreOf({ pay: m.pay }));
-      setCatTouched(false);
-      setSubTouched(false);
+      clear();
+      draft.hide();
       midRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       app.toast(done, () => S.remove(id));
       return;
     }
     close();
-    app.toast(editing ? '直しました' : done, editing ? null : () => S.remove(id));
+    app.toast(editing ? '直しました' : done, editing ? () => S.save('tx', tx) : () => S.remove(id));
   };
   const del = async (close) => {
+    if (!(await app.ask({ title: 'この記録を消しますか?', body: `${mdw(tx.date)} ${tx.cat} ${yen(tx.amount)}`, ok: '消す', danger: true }))) return;
     await S.remove(tx.id);
     close();
     app.toast('消しました', () => S.restore(tx.id));
   };
   const accent = TYPES.find((t) => t.v === type).color;
 
-  if (showReceipt) return html`<${ReceiptSheet} onClose=${() => setShowReceipt(false)} onDone=${page ? () => setShowReceipt(false) : onClose} />`;
-
-  const regLabel = editing ? '直して保存する' : (type === 'in' ? '収入' : type === 'inv' ? '投資' : '支出') + 'を記録する';
-  const seg = html`<${Seg} value=${type} onChange=${setType} options=${TYPES} />`;
+  const regLabel = editing ? '直して保存する' : (type === 'in' ? '収入' : type === 'inv' ? '投資' : type === 'move' ? '移動' : '支出') + 'を記録する';
+  const seg = html`<${Seg} label="記録の種類" value=${isTr(type) ? 'tr' : type} onChange=${(v) => setType(v === 'tr' ? 'inv' : v)} options=${TOPS} />`;
   const favList = !editing ? favs().filter((f) => f.type === type).slice(0, 8) : [];
   const usual = useMemo(() => (editing ? [] : usualList(all, type, new Set(favList.map(sameOf)))), [all, type, editing]);
+  const accts = [{ v: '', label: '手元のお金' }, ...S.all('asset').map((a) => ({ v: a.id, label: a.name }))];
   const top = html`
+      ${draft.found && dirty && html`<div class="strip draft"><span>書きかけを戻しました</span><button class="btn small" onClick=${() => { if (page) clear(); draft.clear(); if (!page) onClose(); }}>捨てる</button></div>`}
+      ${isTr(type) && html`<div class="pick-row"><span class="fl">種類</span><div class="pick-body"><${Radios} label="振替の種類" value=${type} onChange=${setType} options=${[{ v: 'inv', label: '投資へ' }, { v: 'move', label: '口座間の移動' }]} /></div></div>`}
       ${(favList.length > 0 || usual.length > 0) && html`<div class="row-chips favs">${favList.map((f) => html`<button key=${f.id} class="chip small" onClick=${() => { vibrate(5); fill(f); }}><span class="star">★</span>${favLabel(f)}</button>`)}${usual.map((t) => html`<button key=${t.id} class="chip small" onClick=${() => { vibrate(5); fill(copyLike(t)); }}>${chipLabel(t)}</button>`)}</div>`}
       <div class="frow"><span class="fl">日付</span>
         <button class="dn" onClick=${() => setDate(addDays(date, -1))} aria-label="前の日">‹</button>
@@ -274,7 +294,13 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
       <div class="frow" style=${{ '--ac': accent }}><span class="fl">金額</span>
         <button class=${'afield' + (kp ? ' on' : '')} aria-expanded=${kp} aria-label=${`金額 ${amount}円。押すとテンキー`} onClick=${() => { vibrate(5); document.activeElement?.blur?.(); setKp(!kp); }}><b class="num">${amount ? amount.toLocaleString('ja-JP') : '0'}</b>${/[+\-×÷]/.test(expr) && html`<small class="expr">${expr}</small>`}</button><span class="fu">円</span></div>
       ${tx?.pending && html`<div class="note warn">仮の金額で入っています。明細を見て、金額を直して保存してください。</div>`}
-      <div class="cat-grid">
+      ${type === 'move' && html`<div class="mv">
+        <label class="field"><span>どこから</span><select value=${fromId} onChange=${(e) => setFromId(e.target.value)}>${accts.map((a) => html`<option key=${a.v} value=${a.v}>${a.label}</option>`)}</select></label>
+        <button class="icon-btn" aria-label="どこから と どこへ を入れかえる" onClick=${() => { setFromId(toId); setToId(fromId); }}><${Icon} k="swap" size="20" /></button>
+        <label class="field"><span>どこへ</span><select value=${toId} onChange=${(e) => setToId(e.target.value)}>${accts.map((a) => html`<option key=${a.v} value=${a.v}>${a.label}</option>`)}</select></label></div>
+        <p class="fine">口座の間でお金を動かしただけの記録です。支出・収入・収支には数えず、それぞれの残高だけが変わります。${accts.length < 2 ? '先に口座を登録してください。' : ''}</p>
+        ${accts.length < 2 && html`<button class="btn small" onClick=${() => app.open('asset')}>口座を足す</button>`}`}
+      ${type !== 'move' && html`<div class="cat-grid">
         ${shownCats.map((c) => {
           const ci = catInfo(c.id, conf);
           return html`<button key=${c.id} class=${'cat' + (cat === c.id ? ' on' : '')} aria-pressed=${cat === c.id} style=${{ '--cc': type === 'inv' ? 'var(--c-inv)' : ci.color }} onClick=${() => { vibrate(5); if (c.id !== cat) { setSubcat(''); setSubTouched(false); } setCat(c.id); setCatTouched(true); if (!amount && conf.autoPad !== false && !kp) { document.activeElement?.blur?.(); setKp(true); } }}>
@@ -282,11 +308,11 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
         })}
         ${shownCats.length < cats.length
           ? html`<button class="cat more" onClick=${() => setMoreCats(true)}><${Icon} k="list" /><span class="cn">ほか${cats.length - shownCats.length}つ</span></button>`
-          : type !== 'inv' && html`<button class="cat more" onClick=${() => { if (!page) onClose(); app.open('cats'); }}><${Icon} k="edit" /><span class="cn">編集</span></button>`}
-      </div>
-      ${type !== 'inv' && cat && html`<${SubPicker} cat=${cat} value=${subcat} onChange=${(v) => { setSubTouched(true); setSubcat(v); }} />`}
-      ${type !== 'inv' && cat && subcat && html`<${TagPicker} cat=${cat} sub=${subcat} value=${tags} onChange=${setTags} />`}
-      ${type === 'out' && html`<div class="pick-row"><span class="fl">払い方</span><div class="pick-body"><div class="row-chips wrap">${[...PAY, ...(more.pay && !PAY.includes(more.pay) ? [more.pay] : [])].map((p) => html`<button key=${p} class=${'chip small' + (more.pay === p ? ' on' : '')} aria-pressed=${more.pay === p} onClick=${() => { vibrate(5); setMore((m) => ({ ...m, pay: m.pay === p ? '' : p })); }}>${PAY_SHORT[p] || p}</button>`)}</div></div></div>`}`;
+          : noInv && html`<button class="cat more" onClick=${() => { if (!page) onClose(); app.open('cats'); }}><${Icon} k="edit" /><span class="cn">編集</span></button>`}
+      </div>`}
+      ${noInv && cat && html`<${SubPicker} cat=${cat} value=${subcat} onChange=${(v) => { setSubTouched(true); setSubcat(v); }} />`}
+      ${noInv && cat && subcat && html`<${TagPicker} cat=${cat} sub=${subcat} value=${tags} onChange=${setTags} />`}
+      ${type === 'out' && html`<div class="pick-row"><span class="fl">払い方</span><div class="pick-body"><${Radios} label="払い方" value=${more.pay} onChange=${(p) => setMore((m) => ({ ...m, pay: p }))} options=${[...PAY, ...(more.pay && !PAY.includes(more.pay) ? [more.pay] : []), ''].map((p) => ({ v: p, label: p ? PAY_SHORT[p] || p : 'なし' }))} /></div></div>`}`;
   const filled = [more.photos.length ? `写真${more.photos.length}` : '', more.store, more.note ? 'メモ' : '', items.length ? `内訳${items.length}` : ''].filter(Boolean).join('・');
   const tools = html`<div class="ktool">
         <button class="more-btn" onClick=${() => setSub('more')}><${Icon} k="plus" size="16" w="2.2" />詳しく${filled && html`<small>${filled}</small>`}</button>
@@ -300,6 +326,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   const reg = (close) => html`<button class="btn primary wide reg" style=${{ background: accent }} onClick=${() => doSave(close)}>${regLabel}</button>`;
 
   const subs = html`<${React.Fragment}>
+    ${showReceipt && html`<${ReceiptSheet} onClose=${() => setShowReceipt(false)} onDone=${page ? null : onClose} />`}
     ${sub === 'more' && html`<${MoreSheet} type=${type} value=${more} onChange=${setMore} itemCount=${items.length} onItems=${() => setTimeout(() => setSub('items'), 220)} onClose=${() => setSub((x) => (x === 'more' ? null : x))} />`}
     ${sub === 'items' && html`<${ItemsSheet} items=${items} cat=${cat} amount=${typed} onDone=${setItems} onClose=${() => setSub(null)} />`}
     ${sub === 'pick' && html`<${PickSheet} type=${type} onPick=${fill} onClose=${() => setSub(null)} />`}
@@ -307,12 +334,12 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
 
   if (page) {
     const key = periodKeyOf(today(), conf.startDay);
-    const s = summary(all, key, conf);
+    const s = sumOf(key, conf);
     const todayList = all.filter((t) => t.date === today() && !t.rec && t.src !== 'plan');
     return html`<${React.Fragment}><div class="entry-page">
-    <header class="bar"><span class="bar-l"></span>${seg}<button class="icon-btn" onClick=${() => setShowReceipt(true)} aria-label="レシートを読む"><${Icon} k="camera" /></button></header>
+    <${Bar} right=${html`<button class="icon-btn" onClick=${() => setShowReceipt(true)} aria-label="レシートを読む"><${Icon} k="camera" /></button>`}>${seg}</${Bar}>
+      <${Totals} compact title="今月の合計" s=${s} onClick=${() => app.go('records')}>${conf.budget > 0 && html`<span class="tt-bud">${conf.budget - s.out >= 0 ? `予算まで あと ${yen(conf.budget - s.out)}` : `予算を ${yen(s.out - conf.budget)} 超過`}</span><${Meter} value=${s.out} max=${conf.budget} color="var(--out)" />`}</${Totals}>
     <div class="ep-mid entry" ref=${midRef}>
-      <${Totals} compact title="今月の合計" s=${s} onClick=${() => app.go('records')}>${conf.budget > 0 && html`<span class="tt-bud">${conf.budget - s.out >= 0 ? `予算まで あと ${yen(conf.budget - s.out)}` : `予算を ${yen(s.out - conf.budget)} 超過`}</span>`}</${Totals}>
       ${todo.length > 0 && html`<button class="strip warn" onClick=${() => (todo[0].tx ? app.edit(S.getOne(todo[0].tx)) : app.go(todo[0].go || 'recs'))}><span>確認してほしいこと ${todo.length}件(${todo[0].title})</span><span class="chev">›</span></button>`}
       ${top}
       ${todayList.length > 0 && html`<div class="today-list"><button class="tl-h" onClick=${() => app.go('records')}><span>今日の記録 ${todayList.length}件</span><b class="num">${yen(todayList.filter((t) => t.type === 'out').reduce((a, t) => a + t.amount, 0))}</b><span class="chev">›</span></button>
@@ -321,7 +348,7 @@ export function EntrySheet({ tx, preset = {}, onClose, page = false }) {
   </div>${subs}</${React.Fragment}>`;
   }
 
-  return html`<${React.Fragment}><${Sheet} title=${editing ? '記録を直す' : '記録する'} onClose=${onClose} full
+  return html`<${React.Fragment}><${Sheet} title=${editing ? '記録を直す' : '記録する'} onClose=${onClose} full dirty=${dirty} onDiscard=${draft.clear}
     right=${!editing && html`<button class="icon-btn" onClick=${() => setShowReceipt(true)} aria-label="レシートを読む"><${Icon} k="camera" /></button>`}
     foot=${(close) => reg(close)}>
     ${(close) => html`<div class="entry">
@@ -362,7 +389,7 @@ export function ReceiptSheet({ onClose, onDone }) {
       setState('check');
     } catch (e) {
       setErr(e.message || '読めませんでした');
-      setState('pick');
+      setState(fileData.current ? 'err' : 'pick');
     }
   };
   const save = async (close) => {
@@ -380,7 +407,7 @@ export function ReceiptSheet({ onClose, onDone }) {
   };
   const upd = (i, k, v) => setRes({ ...res, parts: res.parts.map((p, j) => (j === i ? { ...p, [k]: v } : p)) });
   const partsSum = res ? res.parts.reduce((s, p) => s + (+p.amount || 0), 0) : 0;
-  return html`<${Sheet} title="レシートを読む" onClose=${onClose} full
+  return html`<${Sheet} title="レシートを読む" onClose=${onClose} full dirty=${state === 'check'}
     foot=${state === 'check' && ((close) => html`<button class="btn primary wide" onClick=${() => save(close)}>この内容で記録(${yen(partsSum)})</button>`)}>
     ${state === 'pick' && html`<div class="receipt-pick">
       <p class="muted">レシート・支払い画面・明細のスクショを撮るか選ぶと、AIが店・日付・金額・カテゴリと、買ったもの(品目)を読み取ります。食料品と日用品が混ざっていれば分けます。</p>
@@ -389,7 +416,9 @@ export function ReceiptSheet({ onClose, onDone }) {
       ${err && html`<div class="note warn">${err}</div>`}
       <div class="note">claude.ai のアプリに写真を貼って「家計簿」と送っても記録できます(設定 → Claudeとの連携)。</div>
     </div>`}
-    ${state === 'busy' && html`<div class="receipt-busy">${img && html`<img src=${img} alt="" />`}<div class="spinner"></div><p>読み取り中…</p></div>`}
+    ${state === 'busy' && html`<div class="receipt-busy">${img && html`<img src=${img} alt="" />`}<div class="spinner"></div><p>読み取り中…</p>
+      <div class="rc-skel"><${Skel} w="60%" /><${Skel} /><${Skel} w="80%" /></div></div>`}
+    ${state === 'err' && html`<div class="receipt-busy">${img && html`<img src=${img} alt="選んだ写真" />`}<div class="note warn" role="alert">${err}</div><button class="btn primary wide" onClick=${() => go(fileData.current)}>同じ写真でやり直す</button><button class="btn wide" onClick=${() => { setErr(''); setState('pick'); }}>写真を選び直す</button></div>`}
     ${state === 'check' && res && html`<div class="receipt-check">
       ${img && html`<img class="rc-img" src=${img} alt="レシート" />`}
       <div class="form-grid">
@@ -517,7 +546,7 @@ export function ImportSheet({ onClose }) {
     close();
     app.toast(`${use.length}件を取り込みました`);
   };
-  return html`<${Sheet} title="まとめて取り込む" onClose=${onClose} full
+  return html`<${Sheet} title="まとめて取り込む" onClose=${onClose} full dirty=${!!text.trim()}
     foot=${(close) => html`<button class="btn primary wide" disabled=${!use.length} onClick=${() => save(close)}>${use.length}件を記録する</button>`}>
     <p class="muted">今までの家計簿アプリの書き出し(CSV)や、メモ・Claudeの返事を貼り付けてください。1行に「日付・金額・カテゴリ・メモ」があれば、順番はばらばらで大丈夫です。</p>
     <textarea class="paste" rows="6" placeholder=${'例)\n2026/11/20 食費 1280 スーパー\n11/21 ランチ 980\n11/25 給料 +180000'} value=${text} onChange=${(e) => setText(e.target.value)}></textarea>

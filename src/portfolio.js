@@ -1,9 +1,10 @@
 // 資産の中身: 「積立・投信」と「個別株」を分けて並べ、まとめの推移グラフと、個別株の分散(銘柄・業種・口座)を見せる
 import React, { useState, useEffect, useMemo } from 'react';
 import { html, useApp, Seg, Empty, PageHead } from './ui.js';
+import { Acc } from './parts.js';
 import { LineChart, Donut } from './charts.js';
 import { yen, pm, pct, tone, sum, short, groupBy, md } from './util.js';
-import { positions, holdingSeries, upcoming } from './calc.js';
+import { positions, holdingSeries, upcoming, planNow } from './calc.js';
 import { getProfiles, loadProfiles } from './quotes.js';
 import { PosRow, PlanRow, shortName, acctSplit, quotesForCalc, refreshQuotes, quotesLong, loadLong } from './assets.js';
 import { NoteBar, notesOf, noteMarks } from './notes.js';
@@ -29,7 +30,7 @@ function Row({ p, q }) {
 function Closed({ list }) {
   const app = useApp();
   if (!list.length) return null;
-  return html`<details class="closed"><summary>売り切った銘柄 ${list.length}件・確定した損益 ${pm(sum(list, (p) => p.realized))}円</summary>${list.map((p) => html`<button key=${p.symbol} class="row" onClick=${() => app.go('stock/' + encodeURIComponent(p.symbol))}><span class="rm">${shortName(p.name)}</span><b class=${'num ' + tone(p.realized)}>${pm(p.realized)}円</b></button>`)}</details>`;
+  return html`<${Acc} id=${'pf:closed:' + list[0].kind} head=${`売り切った銘柄 ${list.length}件`} note=${`確定した損益 ${pm(sum(list, (p) => p.realized))}円`}>${list.map((p) => html`<button key=${p.symbol} class="row" onClick=${() => app.go('stock/' + encodeURIComponent(p.symbol))}><span class="rm">${shortName(p.name)}</span><b class=${'num ' + tone(p.realized)}>${pm(p.realized)}円</b></button>`)}</${Acc}>`;
 }
 
 // ---- 資産タブに並べる2枚
@@ -45,12 +46,12 @@ export function Holdings({ pos, q }) {
     const plans = k === 'fund' ? S.all('plan').filter((p) => p.active !== false) : [];
     const next = plans.length ? upcoming(35).find((u) => u.plan) : null;
     return html`<section key=${k} class="card">
-      <button class="hold-head" onClick=${() => app.go('port/' + k)}>
+      <button class="hold-head" onClick=${(e) => app.go('port/' + k, 'in', e.currentTarget)}>
         <span class="hold-top"><h3>${K.title}</h3><span class="chev">›</span></span>
         ${open.length > 0 && html`<span class="hold-val"><b class="num">${yen(T.value)}</b><span class=${'num ' + tone(T.pl)}>${pm(T.pl)}円 (${pct(T.rate)})</span></span>`}
       </button>
-      ${plans.length > 0 && html`<div class="plan-facts"><div><span>毎月の積立</span><b class="num">${yen(sum(plans, (p) => p.amount))}</b></div><div><span>投資した元本</span><b class="num">${yen(T.cost)}</b></div><div><span>次の積立日</span><b class="num">${next ? md(next.date) : '—'}</b></div></div>`}
-      ${k === 'stock' && open.length > 0 ? html`<details class="stock-fold"><summary>銘柄を見る(${open.length})</summary>${rows}</details>` : rows}
+      ${plans.length > 0 && html`<div class="plan-facts"><div><span>毎月の積立</span><b class="num">${yen(sum(plans, (p) => planNow(p).amount))}</b></div><div><span>投資した元本</span><b class="num">${yen(T.cost)}</b></div><div><span>次の積立日</span><b class="num">${next ? md(next.date) : '—'}</b></div></div>`}
+      ${k === 'stock' && open.length > 0 ? html`<${Acc} id="pf:stocks" head="銘柄を見る" note=${`${open.length}銘柄`}>${rows}</${Acc}>` : rows}
       ${!open.length && html`<p class="muted">${k === 'fund' ? 'オルカンなどの積立を登録すると、毎月の積立日に自動で口数を足して、投資した額と今の評価額を出します。' : '買った銘柄・日・株数・値段を入れると、今いくらになっているかと分散がわかります。'}</p>`}
       <${Closed} list=${mine.filter((p) => p.closed)} />
       <div class="hold-foot"><button class="text-btn" onClick=${() => app.open(K.add)}>${K.addLabel}</button></div>
@@ -118,7 +119,7 @@ export function PortfolioPage({ kind, qv }) {
   const names = Object.fromEntries(pos.map((p) => ['sym:' + p.symbol, shortName(p.name)]));
   const notes = notesOf([kind, ...Object.keys(names)]).map((n) => (n.scope === kind ? n : { ...n, text: `${names[n.scope]}: ${n.text}` }));
   return html`<div class="page assets">
-    <${PageHead} title=${K.title} />
+    <${PageHead} title=${K.title} trail=${[{ label: '資産', to: 'assets' }]} />
     ${!open.length && !series.length ? html`<${Empty} title="まだ登録がありません"><button class="btn small" onClick=${() => app.open(K.add)}>${K.addLabel}</button></${Empty}>` : html`<${React.Fragment}>
     <section class="card hero">
       <div class="label">${K.title}の評価額</div>
@@ -130,7 +131,7 @@ export function PortfolioPage({ kind, qv }) {
         ${sum(pos, (p) => p.realized || 0) ? html`<div><span>売って確定した損益</span><b class=${'num ' + tone(sum(pos, (p) => p.realized || 0))}>${pm(sum(pos, (p) => p.realized || 0))}円</b></div>` : null}
       </div>
       <${Seg} small value=${range} onChange=${(v) => { setRange(v); setPicked(null); }} options=${[{ v: 91, label: '3か月' }, { v: 182, label: '6か月' }, { v: 365, label: '1年' }, { v: 1096, label: '3年' }, { v: 9999, label: '全部' }]} />
-      <${LineChart} xs=${xs} height=${200} notes=${noteMarks(xs, notes)} onTap=${setPicked}
+      <${LineChart} id=${`port:${kind}:${range}`} xs=${xs} height=${200} notes=${noteMarks(xs, notes)} onTap=${setPicked}
         fmtX=${(t, full) => { const d = new Date(t); return (full ? d.getFullYear() + '/' : '') + `${d.getMonth() + 1}/${d.getDate()}`; }}
         fmtY=${(v, full) => (full ? yen(v) : short(v))}
         series=${[{ key: 'v', label: '評価額', color: 'var(--c-inv)', values: series.map((x) => x.value), area: true }, { key: 'c', label: '投資した元本', color: 'var(--ink3)', values: series.map((x) => x.cost), dash: true }]} />

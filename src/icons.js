@@ -41,6 +41,10 @@ const P = {
   // 画面の部品
   cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h2M12 14h2M16 14h.01M8 17h2',
   pie: 'M11 4a8.500 8.500 0 1 0 9 9h-9V4zM15 3.500A8 8 0 0 1 20.500 9H15V3.500z',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  far: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  near: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500L21 21M10.500 7.500v6M7.500 10.500h6',
+  swap: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   camera: 'M4 8h4l1.500-3h5L16 8h4v12H4zM12 10.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z',
   search: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500L21 21',
@@ -64,12 +68,12 @@ export function Icon({ k, size = 22, w = 1.7, fill = 'none' }) {
 const CAT_ICON = {
   食費: 'food', 外食: 'glass', 日用品: 'bottle', 衣服: 'shirt', 美容: 'lipstick', 医療費: 'medical', 教育費: 'book', 光熱費: 'tap', 交通費: 'train', 遊び: 'ticket', 甘え: 'cake', 学食: 'bento', ゼミ: 'cap', 引っ越し諸々: 'box', 住まい: 'home', 通信: 'wifi', サブスク: 'phone', 習い事: 'mic', 自己投資: 'target', その他: 'tagi',
   趣味: 'mic', 給料: 'wallet', 賞与: 'gift', 仕送り: 'mail', メルカリ: 'bag', 臨時収入: 'spark', '配当・分配金': 'leaf', その他収入: 'coin',
-  投資: 'chart', 積立: 'leaf', 株: 'chart', 投資信託: 'basket', その他投資: 'chart', 残高あわせ: 'scale',
+  投資: 'chart', 積立: 'leaf', 株: 'chart', 投資信託: 'basket', その他投資: 'chart', 口座間の移動: 'swap', 残高あわせ: 'scale',
 };
 
 // カテゴリの絵。色はカテゴリごとに固定
 export function CatIcon({ id, conf, size = 24 }) {
-  const c = id === '残高あわせ' ? { color: 'var(--ink3)' } : catInfo(id, conf);
+  const c = id === '残高あわせ' || id === '口座間の移動' ? { color: 'var(--ink3)' } : catInfo(id, conf);
   const color = ['投資', '積立', '株', '投資信託'].includes(id) ? 'var(--c-inv)' : c.color;
   return html`<span class="ci-ic" style=${{ color }}>${CAT_ICON[id] ? html`<${Icon} k=${CAT_ICON[id]} size=${size} />` : html`<span class="emo" style=${{ fontSize: size - 5 }}>${c.icon}</span>`}</span>`;
 }

@@ -34,12 +34,12 @@ export function Budget() {
     <${PageHead} title="予算" right=${html`<button class="icon-btn" onClick=${edit} aria-label="予算を設定する"><${Icon} k="gear" size="20" /></button>`} />
     <${MonthPill} s=${s} onPrev=${() => setKey(addMonths(key, -1))} onNext=${() => setKey(addMonths(key, 1))} onToday=${() => setKey(curKey)} />
     ${total > 0
-      ? html`<section class="card bud-total" onClick=${edit}>
+      ? html`<button class="card bud-total" onClick=${edit} aria-label="予算を設定する">
           <div class="bt-top"><span>予算の合計</span><b class="num">${yen(total)}</b></div>
           <div class="bt-left"><span>${left >= 0 ? '残り' : '予算より'}</span><b class=${'num ' + (left >= 0 ? '' : 'out')}>${left >= 0 ? yen(left) : yen(-left) + ' 多い'}</b></div>
-          <${Meter} value=${s.out} max=${total} mark=${pace} />
+          <${Meter} id=${'bud:' + key} value=${s.out} max=${total} mark=${pace} />
           <div class="bt-foot"><span>使った額 ${yen(s.out)}(${Math.round((s.out / total) * 100)}%)</span>${isCur && pace != null && html`<span>今日までの目安 ${yen(total * pace)}</span>`}</div>
-        </section>`
+        </button>`
       : html`<${Empty} title="月の予算は、まだ決めていません" body="決めなくても、ふつうに使えます。"><button class="btn small primary" onClick=${edit}>予算を決める</button></${Empty}>`}
     ${sumCat > 0 && total > 0 && sumCat > total && html`<div class="note">カテゴリごとの予算の合計(${yen(sumCat)})が、全体の予算より多くなっています。</div>`}
     <div class="sec flush">
@@ -50,7 +50,7 @@ export function Budget() {
           <span class="ri"><${CatIcon} id=${c.cat} conf=${conf} /></span>
           <span class="br-main">
             <span class="br-top"><b>${c.cat}</b>${c.b > 0 ? html`<span class=${'num ' + (r < 0 ? 'out' : '')}>${r >= 0 ? '残り ' + yen(r) : yen(-r) + ' 超えています'}</span>` : html`<span class="muted-s">${ids.has(c.cat) ? '予算未設定(タップで設定)' : '前の分類(書き換え待ち)'}</span>`}</span>
-            ${c.b > 0 && html`<${Meter} value=${c.used} max=${c.b} color=${ci.color} mark=${pace} />`}
+            ${c.b > 0 && html`<${Meter} id=${`bud:${key}:${c.cat}`} value=${c.used} max=${c.b} color=${ci.color} mark=${pace} />`}
             <small>${c.b > 0 ? `${Math.round((c.used / c.b) * 100)}%・予算 ${yen(c.b)}・使った額 ${yen(c.used)}` : `使った額 ${yen(c.used)}`}</small>
           </span></button>`;
       }) : html`<${Empty} title="この月はまだ記録がありません" body="記録すると、カテゴリごとの使った額がここに並びます。" />`}

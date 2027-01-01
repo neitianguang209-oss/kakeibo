@@ -3,8 +3,14 @@ import React from 'react';
 import { html, useApp } from './ui.js';
 import { Icon, CatIcon } from './icons.js';
 import { yen, fold } from './util.js';
+import { isFlash } from './motion.js';
+import * as S from './store.js';
 
-export function TxRow({ t, conf, hl = '' }) {
+// 口座間の移動の「どこから → どこへ」。id が無い側は手元のお金
+export const acctName = (id) => (id ? S.getOne(id)?.name || '口座' : '手元のお金');
+export const moveLabel = (t) => `${acctName(t.fromId)} → ${acctName(t.toId)}`;
+
+export function TxRow({ t, conf, hl = '', dated }) {
   const app = useApp();
   const sign = t.type === 'in' ? '+' : t.type === 'adj' && t.amount >= 0 ? '+' : '';
   const f = fold(hl);
@@ -16,15 +22,15 @@ export function TxRow({ t, conf, hl = '' }) {
   // 「野菜(キャベツ・にんじん)」のように、分類とタグを並べる
   const kind = t.sub && t.tags?.length ? `${t.sub}(${t.tags.join('・')})` : t.sub || (t.tags || []).join('・');
   const line = [kind, memo || bought || t.store].filter(Boolean).join('・');
-  const sub = hit ? `${hit.n} ${yen(hit.a)}` : line || (t.type === 'adj' ? '残高あわせ' : '');
+  const sub = (dated ? t.date.replace(/-/g, '/') + '・' : '') + (hit ? `${hit.n} ${yen(hit.a)}` : t.type === 'move' ? [moveLabel(t), memo].filter(Boolean).join('・') : line || (t.type === 'adj' ? '残高あわせ' : ''));
   const tap = () => {
     if (t.type === 'adj') return;
     if (t.pending) app.edit(t);
     else app.open('detail', t.id);
   };
-  return html`<button class="row tx" onClick=${tap}>
-    <span class="ri"><${CatIcon} id=${t.type === 'adj' ? '残高あわせ' : t.cat} conf=${conf} /></span>
-    <span class="rm"><span class="rt">${t.cat}${t.pending && html`<em class="tag warn">未確定</em>`}${t.photos?.length ? html`<${Icon} k="image" size="13" />` : null}</span>
+  return html`<button class=${'row tx' + (isFlash(t.id) ? ' flash' : '')} onClick=${tap}>
+    <span class="ri"><${CatIcon} id=${t.type === 'adj' ? '残高あわせ' : t.type === 'move' ? '口座間の移動' : t.cat} conf=${conf} /></span>
+    <span class="rm"><span class="rt">${t.type === 'move' ? '口座間の移動' : t.cat}${t.pending && html`<em class="tag warn">未確定</em>`}${t.photos?.length ? html`<${Icon} k="image" size="13" />` : null}</span>
       ${sub && html`<small>${sub}</small>`}</span>
     <b class=${'num ' + (t.type === 'in' ? 'in' : t.type === 'inv' ? 'inv' : '')}>${sign}${yen(t.amount)}</b>
     <span class="chev">›</span>

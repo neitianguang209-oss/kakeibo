@@ -141,7 +141,8 @@ export function SnapSheet({ month: m0, onClose }) {
     const have = new Set((s?.rows || []).map((r) => r.k));
     setRows([...(s?.rows || []).map((r) => ({ ...r, v: r.v == null ? '' : String(r.v) })), ...auto.filter((r) => !have.has(r.k)).map((r) => ({ ...r, v: r.v == null ? '' : String(r.v) }))]);
   }, [month, !!saved, auto.length]);
-  const set = (k, v) => setRows((l) => l.map((r) => (r.k === k ? { ...r, v } : r)));
+  const [dirty, setDirty] = useState(false);
+  const set = (k, v) => { setDirty(true); setRows((l) => l.map((r) => (r.k === k ? { ...r, v } : r))); };
   const resetAuto = () => setRows(auto.map((r) => ({ ...r, v: r.v == null ? '' : String(r.v) })));
   const save = async (close) => {
     const out = (rows || []).filter((r) => r.v !== '').map(({ k, label, cls, v, qty }) => ({ k, label, cls, v: +v || 0, ...(qty ? { qty } : {}) }));
@@ -156,7 +157,7 @@ export function SnapSheet({ month: m0, onClose }) {
     app.toast('消しました', () => S.restore('snap_' + month));
   };
   const total = sum(rows || [], (r) => +r.v || 0);
-  return html`<${Sheet} title="月末の残高" onClose=${onClose} full
+  return html`<${Sheet} title="月末の残高" onClose=${onClose} dirty=${dirty} full
     foot=${(close) => html`${saved && html`<button class="btn ghost danger" onClick=${() => del(close)}>消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
     <div class="form">
       <label class="field"><span>何月末</span><input type="month" value=${month} max=${ym(today())} onChange=${(e) => e.target.value && setMonth(e.target.value)} /></label>

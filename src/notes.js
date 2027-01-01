@@ -1,7 +1,7 @@
 // グラフの点に付けるメモ(「この時何があったか」)。kind = note: { date, text, scope }
 // scope: total(総資産・月末の残高) / stock(個別株のまとめ) / fund(積立・投信のまとめ) / sym:<銘柄コード>(1銘柄)
 import React, { useState } from 'react';
-import { html, useApp, Sheet, Field } from './ui.js';
+import { html, useApp, Sheet, Field, useDirty } from './ui.js';
 import { today, uid, parseD, ymd, md } from './util.js';
 import * as S from './store.js';
 
@@ -51,11 +51,12 @@ export function NoteSheet({ note, onClose }) {
     app.toast('メモを保存しました');
   };
   const del = async (close) => {
+    if (!(await app.ask({ title: 'このメモを消しますか?', body: note.text, ok: '消す', danger: true }))) return;
     await S.remove(note.id);
     close();
     app.toast('メモを消しました', () => S.restore(note.id));
   };
-  return html`<${Sheet} title=${editing ? 'メモを直す' : 'この時のメモ'} onClose=${onClose}
+  return html`<${Sheet} title=${editing ? 'メモを直す' : 'この時のメモ'} onClose=${onClose} dirty=${useDirty([date, text])}
     foot=${(close) => html`${editing && html`<button class="btn ghost danger" onClick=${() => del(close)}>消す</button>`}<button class="btn primary wide" onClick=${() => save(close)}>保存</button>`}>
     <div class="form">
       <${Field} label="日付"><input type="date" value=${date} max=${today()} onChange=${(e) => setDate(e.target.value)} /></${Field}>

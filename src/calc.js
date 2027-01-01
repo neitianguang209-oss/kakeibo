@@ -52,7 +52,7 @@ export async function ensureAuto() {
       for (const b of planBuys(p, null)) {
         const id = `p_${p.id}_${ym(b.date)}`;
         if (S.exists(id) || b.date < (p.cashFrom || p.start)) continue;
-        add.push({ id, date: b.date, type: 'inv', amount: b.amount, cat: '積立', memo: `${p.name} 積立`, plan: p.id, src: 'plan' });
+        add.push({ id, date: b.date, type: 'inv', amount: b.amount, cat: '積立', memo: `${p.name} 積立`, plan: p.id, src: 'plan', ...(p.pay ? { pay: p.pay } : {}) });
       }
     }
   }
@@ -72,13 +72,17 @@ export function upcoming(days = 35) {
     }
   }
   for (const p of S.all('plan')) {
-    if (p.active === false) continue;
-    for (let m = ym(t), i = 0; i < 2; i++, m = addMonths(m, 1)) {
-      const d = dayOf(m, +p.day || 1);
-      if (d > t && d <= until && d >= p.start) out.push({ date: d, plan: p, amount: +p.amount || 0 });
-    }
+    for (const b of planAhead(p, until)) out.push({ date: b.date, plan: p, amount: b.amount });
   }
   return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+// 同じ月の集計を何度も計算しない(記録が変わったら捨てる)
+let sc = { v: '', m: new Map() };
+export function sumOf(key, conf) {
+  const v = S.getVersion() + '|' + conf.startDay + '|' + today();
+  if (sc.v !== v) sc = { v, m: new Map(), list: txs() };
+  if (!sc.m.has(key)) sc.m.set(key, summary(sc.list, key, conf));
+  return sc.m.get(key);
 }
 // 月額にならす(年払いは12で割る)
 export const monthlyOf = (r) => (+r.amount || 0) / (+r.every || 1);
@@ -100,8 +104,8 @@ export function investIn(list, start, end) {
 }
 
 // ---- 月のまとめ
-export function summary(list, key, conf) {
-  const p = periodOf(key, conf.startDay);
+export const summary = (list, key, conf) => rangeSummary(list, periodOf(key, conf.startDay));
+export function rangeSummary(list, p) {
   const inP = txIn(list, p.start, p.end);
   const out = inP.filter((t) => t.type === 'out');
   const inc = inP.filter((t) => t.type === 'in');
@@ -129,6 +133,8 @@ export function cashAt(list, conf, date = today()) {
     if (t.type === 'in') v += +t.amount || 0;
     else if (t.type === 'out' || t.type === 'inv') v -= +t.amount || 0;
     else if (t.type === 'adj') v += +t.amount || 0;
+    // 口座間の移動: 別に登録した口座とのあいだだけ、手元のお金が増減する
+    else if (t.type === 'move' && !t.fromId !== !t.toId) v += (t.fromId ? 1 : -1) * (+t.amount || 0);
   }
   return v;
 }
@@ -154,7 +160,38 @@ function priceOnOrAfter(q, dateStr) {
   return hit ? hit[1] : q.cur ?? pts.at(-1)[1];
 }
 
-// ---- 積立: 毎月 day 日に amount 円ずつ買ったとして、口数を数える
+// ---- 積立の「いつから・いくら・何日」。changes = [{ from: 'YYYY-MM-DD', amount, day }] を、月ごとに新しい順で当てる
+// (day の無い変更は、前からの積立日 p.day のまま。同じ月に2つあれば、あとから入れたほう)
+export function planAt(p, month) {
+  let hit = null;
+  for (const c of p.changes || []) if (ym(c.from) <= month && (!hit || ym(c.from) >= ym(hit.from))) hit = c;
+  return { amount: +(hit?.amount ?? p.amount) || 0, day: hit?.day ?? p.day ?? 1 };
+}
+// その月の積立(日と金額)。始める前・やめたあとは null
+export function planDue(p, month) {
+  if (!p.start) return null;
+  const { amount, day } = planAt(p, month);
+  const date = dayOf(month, day === 'end' ? 'end' : +day || 1);
+  if (!amount || date < p.start || (p.end && month > ym(p.end)) || (p.stopFrom && date >= p.stopFrom)) return null;
+  return { date, amount };
+}
+// 表示用: これから来るいちばん近い月の額と日(もう無ければ今月の設定)
+export function planNow(p) {
+  const n = planAhead(p, addDays(today(), 62))[0];
+  return planAt(p, ym(n?.date || today()));
+}
+// あしたから until までの積立の予定
+export function planAhead(p, until) {
+  const out = [];
+  if (p.active === false) return out;
+  for (let m = ym(today()); m <= ym(until); m = addMonths(m, 1)) {
+    const b = planDue(p, m);
+    if (b && b.date > today() && b.date <= until) out.push(b);
+  }
+  return out;
+}
+
+// ---- 積立: 毎月の積立日に買ったとして、口数を数える
 export function planBuys(p, q) {
   const t = today();
   const out = [];
@@ -162,11 +199,9 @@ export function planBuys(p, q) {
   let m = ym(p.start);
   const endM = p.end ? ym(p.end) : ym(t);
   for (let i = 0; i < 600 && m <= endM; i++, m = addMonths(m, 1)) {
-    const d = dayOf(m, +p.day || 1);
-    if (d < p.start || d > t) continue;
-    if (p.stopFrom && d >= p.stopFrom) break;
-    const amt = (p.changes || []).filter((c) => c.from <= d).sort((a, b) => (a.from < b.from ? 1 : -1))[0]?.amount ?? +p.amount;
-    if (!amt) continue;
+    const b = planDue(p, m);
+    if (!b || b.date > t) continue;
+    const d = b.date, amt = b.amount;
     const nav = q ? priceOnOrAfter(q, d) : null;
     out.push({ date: d, amount: +amt, nav, units: nav ? (+amt / nav) * unitOf(p.symbol) : 0 });
   }
@@ -277,9 +312,17 @@ export function costAt(symbol, dateStr, quotes, fx) {
 }
 
 // ---- 自分で足した資産(別の貯金口座・ポイントなど)。残高を直すたびに、その日の値を覚える
+let mv = { v: -1, l: [] };
+const moves = () => { if (mv.v !== S.getVersion()) mv = { v: S.getVersion(), l: S.all('tx').filter((t) => t.type === 'move') }; return mv.l; };
 export function assetValueAt(a, date) {
-  let v = 0;
-  for (const [d, x] of a.history || []) if (d <= date) v = +x;
+  let v = 0, last = '';
+  for (const [d, x] of a.history || []) if (d <= date) { v = +x; last = d; }
+  // 残高を直したあとの「口座間の移動」を足し引きする
+  for (const t of moves()) {
+    if (t.date > date || t.date < last || (t.date === last && (t.t || 0) <= (a.balAt || 0))) continue;
+    if (t.toId === a.id) v += +t.amount || 0;
+    if (t.fromId === a.id) v -= +t.amount || 0;
+  }
   return v;
 }
 export const assetsAt = (group, date = today()) => sum(S.all('asset').filter((a) => (a.group || 'cash') === group), (a) => assetValueAt(a, date));

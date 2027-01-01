@@ -2,6 +2,7 @@
 // 記録は書き換えない。見せるときに、品目・ジャンル・内容から分けて集計する
 import React, { useState } from 'react';
 import { html, useApp, Sheet, Empty } from './ui.js';
+import { Fold, Chev, useOpen } from './parts.js';
 import { guessSub, subHistory } from './genre.js';
 import { itemTag, itemsSum } from './items.js';
 import { txs, getConf } from './calc.js';
@@ -113,19 +114,20 @@ function Bought({ lines }) {
   </div>`;
 }
 
-// ---- 選んだカテゴリの中身(円グラフの下)
-export function GenreRows({ rows, total, prev, open, onOpen }) {
-  return html`<div class="sec flush">${rows.map((r, i) => {
-    const on = open === r.k;
-    const before = prev?.find((x) => x.k === r.k)?.a || 0;
-    return html`<div key=${r.k} id=${'g-' + i}>
-      <button class=${'row cat-row' + (on ? ' on' : '')} aria-expanded=${on} onClick=${() => onOpen(on ? null : r.k)}>
-        <i class="g-dot" style=${{ background: genreColor(r.k, i) }}></i>
-        <span class="rm"><span class="rt">${r.k}</span><small>${r.n}件${before > 0 ? `・前の月 ${yen(before)}` : ''}</small><span class="share"><i style=${{ width: `${(r.a / (total || 1)) * 100}%`, background: genreColor(r.k, i) }}></i></span></span>
-        <span class="rv"><b class="num">${yen(r.a)}</b><em class="num">${((r.a / (total || 1)) * 100).toFixed(1)}%</em></span><span class="chev">${on ? '⌃' : '⌄'}</span></button>
-      ${on && html`<${Bought} lines=${r.lines} />`}
-    </div>`;
-  })}</div>`;
+// ---- カテゴリの中身: 小分類 › 明細(買ったもの)。開いた場所は覚えておく。onZoom: その小分類へ寄る
+export const genreId = (mode, cat, k) => `g:${mode}:${cat}:${k}`;
+export function GenreRows({ rows, total, prev, mode, cat, onZoom }) {
+  return html`<div class="genre-rows">${rows.map((r, i) => html`<${GenreRow} key=${r.k} r=${r} i=${i} total=${total} before=${prev?.find((x) => x.k === r.k)?.a || 0} id=${genreId(mode, cat, r.k)} onZoom=${onZoom} />`)}</div>`;
+}
+function GenreRow({ r, i, total, before, id, onZoom }) {
+  const [on, toggle] = useOpen(id);
+  return html`<div>
+    <button class=${'row cat-row' + (on ? ' on' : '')} aria-expanded=${on} onClick=${() => toggle()}>
+      <i class="g-dot" style=${{ background: genreColor(r.k, i) }}></i>
+      <span class="rm"><span class="rt">${r.k}</span><small>${r.n}件${before > 0 ? `・前の月 ${yen(before)}` : ''}</small><span class="share"><i style=${{ width: `${(r.a / (total || 1)) * 100}%`, background: genreColor(r.k, i) }}></i></span></span>
+      <span class="rv"><b class="num">${yen(r.a)}</b><em class="num">${((r.a / (total || 1)) * 100).toFixed(1)}%</em></span><${Chev} open=${on} /></button>
+    <${Fold} open=${on}>${() => html`<${React.Fragment}><${Bought} lines=${r.lines} />${onZoom && html`<button class="text-btn zoom-btn" onClick=${(e) => onZoom(r.k, e.currentTarget)}>${r.k}をくわしく見る ›</button>`}</${React.Fragment}>`}</${Fold}>
+  </div>`;
 }
 
 // ---- 分け方を変える: ジャンルを別のジャンルにまとめる・名前を変える(記録はそのまま)

@@ -1,11 +1,13 @@
 // 記録をくわしく: 詳しく残す(店・払い方・タグ・メモ・写真)、記録の中身、よく使う・最近の記録
 import React, { useState, useRef, useMemo } from 'react';
-import { html, Sheet, Seg, Field, Empty, useApp } from './ui.js';
+import { html, Sheet, Seg, Field, Empty, useApp, useDirty, useLayer } from './ui.js';
+import { markFlash } from './motion.js';
+import { acctName } from './home.js';
 import { Icon, CatIcon } from './icons.js';
 import { ItemLines } from './items.js';
 import { txs, getConf } from './calc.js';
 import { byItems } from './breakdown.js';
-import { yen, uid, today, mdw, md, subsOf } from './util.js';
+import { yen, uid, today, mdw, md, subsOf, catList } from './util.js';
 import * as S from './store.js';
 
 // ---- 画像を小さくする(写真はクラウドにも送るので、小さめに残す)
@@ -45,7 +47,8 @@ export async function savePhotos(list, before = [], txId = '') {
 }
 
 export function Viewer({ src, onClose }) {
-  return html`<div class="viewer" onClick=${onClose} role="dialog" aria-label="写真"><img src=${src} alt="写真" /></div>`;
+  useLayer(onClose);
+  return html`<div class="viewer" onClick=${onClose} role="dialog" aria-modal="true" aria-label="写真"><img src=${src} alt="写真" /><button class="icon-btn v-x" aria-label="閉じる"><${Icon} k="close" /></button></div>`;
 }
 
 function PhotoEdit({ photos, onChange }) {
@@ -94,7 +97,7 @@ export function MoreSheet({ type, value, onChange, onItems, itemCount, onClose }
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const stores = useMemo(() => [...new Set(txs().filter((t) => t.type === type && t.store).map((t) => t.store))].slice(0, 8), []);
   const done = (close) => { onChange(f); close(); };
-  return html`<${Sheet} title="詳しく残す" onClose=${onClose} full foot=${(close) => html`<button class="btn primary wide" onClick=${() => done(close)}>この内容にする</button>`}>
+  return html`<${Sheet} title="詳しく残す" onClose=${onClose} full dirty=${useDirty(f)} foot=${(close) => html`<button class="btn primary wide" onClick=${() => done(close)}>この内容にする</button>`}>
     ${(close) => html`<div class="form">
       ${type !== 'inv' && html`<${Field} label="写真(レシート・買ったもの)"><div></div></${Field}><${PhotoEdit} photos=${f.photos} onChange=${(v) => set('photos', v)} />`}
       <${Field} label=${type === 'in' ? '入金元' : type === 'inv' ? '投資先' : 'お店'}><input value=${f.store} onChange=${(e) => set('store', e.target.value)} placeholder=${type === 'in' ? '例: バイト先' : '例: スターバックス'} maxLength="40" /></${Field}>
@@ -155,7 +158,9 @@ export function TxDetail({ id, onClose }) {
   if (!t) return null;
   const isFav = !!findFav(t);
   const sign = t.type === 'in' ? '+' : '';
+  const money = t.type === 'out' || t.type === 'in';
   const rows = [
+    ...(t.type === 'move' ? [['どこから', acctName(t.fromId)], ['どこへ', acctName(t.toId)]] : []),
     ['ジャンル', t.sub],
     ['タグ', (t.tags || []).join('・')],
     ['内容', t.memo],
@@ -165,6 +170,7 @@ export function TxDetail({ id, onClose }) {
     ['記録の仕方', t.rec ? '固定費の自動記録' : t.src === 'receipt' ? 'レシート読み取り' : t.src === 'claude' ? 'Claude' : t.src === 'plan' ? '積立の自動記録' : ''],
   ].filter((r) => r[1]);
   const del = async (close) => {
+    if (!(await app.ask({ title: 'この記録を消しますか?', body: `${mdw(t.date)} ${t.cat} ${yen(t.amount)}${t.rec || t.src === 'plan' ? '(自動で入った記録です。消すと、この月の分は作り直しません)' : ''}`, ok: '消す', danger: true }))) return;
     await S.remove(t.id);
     close();
     app.toast('消しました', () => S.restore(t.id));
@@ -177,12 +183,14 @@ export function TxDetail({ id, onClose }) {
     const next = { ...t, sub: s };
     if (t.sub === s) delete next.sub;
     delete next.tags;
+    markFlash(t.id);
     await S.save('tx', next);
     app.toast(next.sub ? `ジャンルを「${s}」にしました` : 'ジャンルを外しました', () => S.save('tx', before));
   };
   const setItemTag = (i, tag) => S.save('tx', { ...t, items: t.items.map((x, j) => { if (j !== i) return x; const n = { ...x, tag, fix: true }; if (!tag) { delete n.tag; delete n.fix; } return n; }) });
   const photos = (t.photos || []).map(photoSrc).filter(Boolean);
-  return html`<${React.Fragment}><${Sheet} title=${t.type === 'in' ? '収入' : t.type === 'inv' ? '投資へ' : '支出'} onClose=${onClose} full
+  return html`<${React.Fragment}><${Sheet} title=${t.type === 'in' ? '収入' : t.type === 'inv' ? '投資へ' : t.type === 'move' ? '口座間の移動' : '支出'} onClose=${onClose} full
+    crumbs=${[app.trail[0].label, `${+t.date.slice(5, 7)}月`, t.type === 'move' ? null : t.cat, t.sub]}
     foot=${(close) => html`<div class="actions">
       <button class="act" onClick=${() => app.edit(t)}><${Icon} k="edit" size="20" />直す</button>
       <button class="act" onClick=${() => app.edit(null, { ...copyOf(t) })}><${Icon} k="copy" size="20" />コピー</button>
@@ -193,6 +201,7 @@ export function TxDetail({ id, onClose }) {
       <span class="d-cat"><${CatIcon} id=${t.cat} conf=${conf} />${t.cat}</span>
       <b class=${'num ' + (t.type === 'in' ? 'in' : t.type === 'inv' ? 'inv' : 'out')}>${sign}${yen(t.amount)}</b>
       <small>${t.date.slice(0, 4)}年${mdw(t.date).replace('/', '月').replace('(', '日(')}${t.pending ? '・金額は未確定' : ''}</small>
+      ${money && html`<button class="btn small" onClick=${() => app.open('recat', t.id)}>カテゴリを変える</button>`}
     </div>
     ${photos.length > 0 && html`<div class="photos">${photos.map((src, i) => html`<button key=${i} class="photo" onClick=${() => setView(src)} aria-label="写真を大きく見る"><img src=${src} alt="写真" /></button>`)}</div>`}
     ${rows.length > 0 && html`<div class="sec">${rows.map(([k, v]) => html`<div key=${k} class="kv"><span>${k}</span><div>${v}</div></div>`)}</div>`}
@@ -200,4 +209,30 @@ export function TxDetail({ id, onClose }) {
     ${subChips.length > 0 && !byItems(t) && html`<div class="sec"><h3>ジャンルを変える</h3><div class="row-chips wrap">${subChips.map((s) => html`<button key=${s} class=${'chip small' + (t.sub === s ? ' on' : '')} aria-pressed=${t.sub === s} onClick=${() => setSub(s)}>${s}</button>`)}</div></div>`}
     ${!rows.length && !photos.length && !t.items?.length && html`<p class="muted center">「直す」から、お店・写真・メモを足せます。</p>`}
   </${Sheet}>${view && html`<${Viewer} src=${view} onClose=${() => setView(null)} />`}</${React.Fragment}>`;
+}
+
+// ---- カテゴリと小分類だけを変える窓
+export function CatChangeSheet({ id, onClose }) {
+  const app = useApp();
+  const conf = getConf();
+  const t = S.getOne(id);
+  const [cat, setCat] = useState(t?.cat || '');
+  const [sub, setSub] = useState(t?.sub || '');
+  const dirty = useDirty([cat, sub]);
+  if (!t) return null;
+  const cats = catList(t.type, conf).map((c) => c.id);
+  const list = cats.includes(t.cat) ? cats : [t.cat, ...cats];
+  const save = async (close) => {
+    const next = { ...t, cat, sub };
+    if (!sub) delete next.sub;
+    if (cat !== t.cat || sub !== (t.sub || '')) delete next.tags;
+    markFlash(t.id);
+    await S.save('tx', next);
+    close();
+    app.toast(`「${[cat, sub].filter(Boolean).join(' › ')}」にしました`, () => S.save('tx', t));
+  };
+  return html`<${Sheet} title="カテゴリを変える" onClose=${onClose} full dirty=${dirty} crumbs=${[`${md(t.date)} ${t.memo || t.store || ''}`, yen(t.amount)]} foot=${(close) => html`<button class="btn primary wide" disabled=${!dirty} onClick=${() => save(close)}>変える</button>`}>
+    <div class="cat-grid" role="radiogroup" aria-label="カテゴリ">${list.map((c) => html`<button key=${c} role="radio" aria-checked=${c === cat} class=${'cat' + (c === cat ? ' on' : '')} style=${{ '--cc': 'var(--accent)' }} onClick=${() => { if (c !== cat) setSub(c === t.cat ? t.sub || '' : ''); setCat(c); }}><${CatIcon} id=${c} conf=${conf} /><span class="cn">${c}</span></button>`)}</div>
+    ${subsOf(cat, conf).length > 0 && html`<h4 class="sub-h">小分類(なくてもOK)</h4><div class="row-chips wrap">${[...new Set([...(cat === t.cat && t.sub ? [t.sub] : []), ...subsOf(cat, conf)])].map((x) => html`<button key=${x} class=${'chip small' + (sub === x ? ' on' : '')} aria-pressed=${sub === x} onClick=${() => setSub(sub === x ? '' : x)}>${x}</button>`)}</div>`}
+  </${Sheet}>`;
 }

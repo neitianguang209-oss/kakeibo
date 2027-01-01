@@ -110,7 +110,7 @@ export function SortPage({ initialCat }) {
     app.toast(`${list.length}件にジャンルを付けました`);
   };
   const askAi = async () => {
-    if (!getKey()) return app.toast('AIを使うには、その他 → 同期で合言葉を入れてください');
+    if (!getKey()) return app.toast('AIを使うには、左上のメニュー → 設定で合言葉を入れてください');
     const target = rows.slice(0, limit).filter((t) => !edits[t.id]?.ai).slice(0, BATCH);
     if (!target.length) return;
     setBusy(true);

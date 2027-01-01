@@ -7,6 +7,7 @@ import { TxRow } from './home.js';
 import { MonthPill, YearPill } from './records.js';
 import { yen, short, md, today, addDays, addMonths, periodKeyOf, periodOf, parseD, sum, groupBy, catInfo, normPay, storeOf, PAY } from './util.js';
 import { txs, summary, getConf } from './calc.js';
+import { Chev } from './parts.js';
 import { linesOf, partOf, hasGenre, tagPart, NONE } from './breakdown.js';
 import * as S from './store.js';
 
@@ -48,7 +49,7 @@ export function ReviewCard({ s, conf, list }) {
   const diffAll = acc - (isCur ? prevAt : pacc);
   return html`<section class="card review">
     <div class="card-h"><h3>ふりかえり</h3><small class=${'num rv-diff' + (diffAll > 0 ? ' more' : '')}>${isCur ? '先月の同じ時期より' : '先月より'} ${diffAll > 0 ? '+' : diffAll < 0 ? '−' : '±'}${yen(Math.abs(diffAll))}</small></div>
-    <${LineChart} xs=${days} height=${150} zero fmtY=${(v, full) => (full ? yen(v) : short(v))} fmtX=${(d) => md(d)}
+    <${LineChart} id=${'rv:' + s.key} xs=${days} height=${150} zero fmtY=${(v, full) => (full ? yen(v) : short(v))} fmtX=${(d) => md(d)}
       series=${[{ key: 'cur', label: lbl, color: 'var(--out)', values: cur }, { key: 'prev', label: `${+p.key.slice(5)}月`, color: 'var(--ink3)', values: prev, dash: true }]}
       baseline=${conf.budget > 0 ? conf.budget : null} />
     ${conf.budget > 0 && html`<p class="fine rv-note">横の線は予算 ${yen(conf.budget)}。線より下なら予算内のペース。</p>`}
@@ -59,7 +60,7 @@ export function ReviewCard({ s, conf, list }) {
       ${big ? html`<button onClick=${() => app.open('detail', big.id)}><small>いちばん大きな出費</small><b class="num">${yen(big.amount)}</b><em class="rv-sub">${big.memo || big.cat}</em></button>` : html`<div><small>いちばん大きな出費</small><b>—</b></div>`}
     </div>
     ${changes.length > 0 && html`<div class="rv-ch"><h4 class="sub-h">${isCur ? '先月の同じ時期と比べて' : '先月と比べて'}</h4>
-      ${changes.map((x) => html`<button key=${x.cat} class="row" onClick=${() => app.go(['cat', 'out', encodeURIComponent(x.cat), s.start, s.end].join('/'))}>
+      ${changes.map((x) => html`<button key=${x.cat} class="row" onClick=${(e) => app.go(['cat', 'out', encodeURIComponent(x.cat), s.start, s.end].join('/'), 'in', e.currentTarget)}>
         <span class="ri"><${CatIcon} id=${x.cat} conf=${conf} size="20" /></span><span class="rm"><span class="rt">${x.cat}</span><small>${yen(x.now)}</small></span>
         <b class=${'num ' + (x.diff > 0 ? 'out' : 'in')}>${x.diff > 0 ? '+' : '−'}${yen(Math.abs(x.diff))}</b><span class="chev">›</span></button>`)}</div>`}
   </section>`;
@@ -79,7 +80,7 @@ function usePeriod(name) {
   else if (st.view === 'year') { start = periodOf(`${st.yr}-01`, conf.startDay).start; end = periodOf(`${st.yr}-12`, conf.startDay).end; label = `${st.yr}年`; months = 12; }
   else { start = periodOf(firstKey, conf.startDay).start; end = periodOf(curKey, conf.startDay).end; label = '全期間'; months = Math.max(1, (+curKey.slice(0, 4) - +firstKey.slice(0, 4)) * 12 + +curKey.slice(5) - +firstKey.slice(5) + 1); }
   const head = html`<${React.Fragment}>
-    <${Seg} value=${st.view} onChange=${(v) => setSt({ view: v })} options=${[{ v: 'month', label: '月間' }, { v: 'year', label: '年間' }, { v: 'all', label: '全期間' }]} />
+    <${Seg} label="期間" value=${st.view} onChange=${(v) => setSt({ view: v })} options=${[{ v: 'month', label: '月間' }, { v: 'year', label: '年間' }, { v: 'all', label: '全期間' }]} />
     ${st.view === 'month' && html`<${MonthPill} s=${periodOf(st.key, conf.startDay)} onPrev=${() => setSt({ key: addMonths(st.key, -1) })} onNext=${() => setSt({ key: addMonths(st.key, 1) })} onToday=${() => setSt({ key: curKey })} />`}
     ${st.view === 'year' && html`<${YearPill} year=${st.yr} onChange=${(y) => setSt({ yr: y })} />`}
   </${React.Fragment}>`;
@@ -130,7 +131,7 @@ export function GenrePage() {
         <button class=${'row cat-row' + (isOpen ? ' on' : '')} aria-expanded=${isOpen} onClick=${() => setOpen(isOpen ? null : g.k)}>
           <span class="ri"><${CatIcon} id=${cats[0][0]} conf=${conf} /></span>
           <span class="rm"><span class="rt">${g.k}</span><small>${cats.map(([c]) => c).join('・')}・${g.n}件</small><span class="share"><i style=${{ width: `${(g.amount / (total || 1)) * 100}%`, background: catInfo(cats[0][0], conf).color }}></i></span></span>
-          <span class="rv"><b class="num">${yen(g.amount)}</b><em class="num">${((g.amount / (total || 1)) * 100).toFixed(1)}%</em></span><span class="chev">${isOpen ? '⌃' : '⌄'}</span></button>
+          <span class="rv"><b class="num">${yen(g.amount)}</b><em class="num">${((g.amount / (total || 1)) * 100).toFixed(1)}%</em></span><${Chev} open=${isOpen} /></button>
         ${isOpen && html`<div class="g-open">
           ${cats.length > 1 && html`<div class="g-cats">${cats.map(([c, a]) => html`<span key=${c}>${c} <b class="num">${yen(a)}</b></span>`)}</div>`}
           ${tags.length > 0 && html`<h4 class="sub-h">タグ</h4><div class="tag-bars">${tags.map(([k, a]) => html`<div key=${k} class="tb"><span>${k}</span><i style=${{ width: `${(a / g.amount) * 100}%` }}></i><b class="num">${yen(a)}</b></div>`)}</div>`}
@@ -174,7 +175,7 @@ export function HabitsPage() {
     <p class="muted">${label}の、固定費をのぞいたふだんの出費 ${yen(total)}(${out.length}件)から見ています。</p>
     ${!out.length ? html`<${Empty} title="この期間の出費はありません" />` : html`<${React.Fragment}>
     <section class="card"><h3>曜日ごと(1日あたり)</h3>
-      <${Bars} labels=${WD} height=${140} fmt=${(v, full) => (full ? yen(v) : short(v))} series=${[{ key: 'w', label: '1日あたり', color: 'var(--out)', values: wdSum.map((v, i) => Math.round(v / wdN[i])) }]} />
+      <${Bars} id=${'hab:' + label} labels=${WD} height=${140} fmt=${(v, full) => (full ? yen(v) : short(v))} series=${[{ key: 'w', label: '1日あたり', color: 'var(--out)', values: wdSum.map((v, i) => Math.round(v / wdN[i])) }]} />
       <p class="fine">いちばん使う曜日は ${WD[wdSum.map((v, i) => v / wdN[i]).reduce((b, v, i, a) => (v > a[b] ? i : b), 0)]}曜日。</p></section>
     <section class="card"><h3>使わなかった日</h3>
       <div class="rv-stats two"><div><small>出費ゼロの日</small><b class="num">${noDays}<em>/${days.length}日</em></b></div><div><small>いちばん長く続いた</small><b class="num">${best}<em>日</em></b></div></div></section>
@@ -206,7 +207,7 @@ export function CatMonthTable({ keys, list, conf }) {
       <thead><tr><th></th>${ms.map((m) => html`<th key=${m.key}>${+m.key.slice(5)}月</th>`)}</tr></thead>
       <tbody>${cats.map(({ c }) => html`<tr key=${c}><th>${c}</th>${ms.map((m) => {
         const a = m.byCat.find((x) => x.cat === c)?.amount || 0;
-        return html`<td key=${m.key} style=${a ? { background: `color-mix(in srgb, ${catInfo(c, conf).color} ${Math.round(10 + (a / max) * 60)}%, transparent)` } : null} onClick=${() => a && app.go(['cat', 'out', encodeURIComponent(c), m.start, m.end].join('/'))}>${a ? short(a) : ''}</td>`;
+        return html`<td key=${m.key} style=${a ? { background: `color-mix(in srgb, ${catInfo(c, conf).color} ${Math.round(10 + (a / max) * 60)}%, transparent)` } : null} onClick=${(e) => a && app.go(['cat', 'out', encodeURIComponent(c), m.start, m.end].join('/'), 'in', e.currentTarget)}>${a ? short(a) : ''}</td>`;
       })}</tr>`)}</tbody>
     </table></div>
     <p class="fine">色が濃いほど多い月。押すとその月の記録。</p></section>`;

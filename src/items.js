@@ -1,7 +1,8 @@
 // 品目の内訳(何を買ったか): 1件の支出に items = [{ n: 品名, a: 金額, q: 個数, tag: 品目タグ }] を持たせて、開いて確認・タグや言葉でさがす
 import React, { useState, useMemo } from 'react';
-import { html, useApp, Sheet, Seg, Empty, PageHead } from './ui.js';
-import { yen, sum, fold, today, addDays, md, catList, groupBy } from './util.js';
+import { html, useApp, Sheet, Seg, Empty, PageHead, useDirty } from './ui.js';
+import { Pick, FilterBar, SORTS, sortTx, usePersist } from './parts.js';
+import { yen, sum, fold, today, addDays, md, groupBy } from './util.js';
 import { txs, getConf } from './calc.js';
 
 export const ITEM_TAGS = [
@@ -103,7 +104,7 @@ export function ItemRows({ items, onChange, cat }) {
 export function ItemsSheet({ items, cat, amount, onDone, onClose }) {
   const [list, setList] = useState(items?.length ? items : [{ n: '', a: '', tag: '' }]);
   const total = itemsSum(list);
-  return html`<${Sheet} title="内訳(買ったもの)" onClose=${onClose} full
+  return html`<${Sheet} title="内訳(買ったもの)" onClose=${onClose} full dirty=${useDirty(list)}
     foot=${(close) => html`<button class="btn primary wide" onClick=${() => { onDone(cleanItems(list, cat)); close(); }}>この内訳にする${total ? `(合計 ${yen(total)})` : ''}</button>`}>
     <p class="muted small">品名と金額を1行ずつ。タグは品名から自動でつきます。${amount ? `支出の金額は ${yen(amount)} です。` : '金額を入れていなければ、内訳の合計が支出の金額になります。'}</p>
     <${ItemRows} items=${list} onChange=${setList} cat=${cat} />
@@ -128,19 +129,22 @@ export function allItems(list) {
 export function ItemsPage({ initialTag }) {
   const app = useApp();
   const conf = getConf();
-  const [span, setSpan] = useState(91);
-  const [q, setQ] = useState('');
-  const [tag, setTag] = useState(initialTag || '');
-  const [cat, setCat] = useState('');
-  const [view, setView] = useState('new');
+  const [f0, put] = usePersist('items', { span: 91, q: '', tag: '', cat: '', store: '', sort: 'new' });
+  const { span, q, cat, store, sort } = f0;
+  const [tag0, setTag0] = useState(initialTag || null); // ほかの画面からタグつきで開いたとき
+  const tag = tag0 ?? f0.tag;
+  const setTag = (v) => { setTag0(null); put({ tag: v }); };
+  const clear = () => { setTag0(null); put({ q: '', tag: '', cat: '', store: '', span: 91 }); };
+  const view = sort === 'name' ? 'name' : 'new';
   const [limit, setLimit] = useState(100);
   const list = txs();
   const everything = useMemo(() => allItems(list), [list]);
   const since = span ? addDays(today(), -span) : '';
   const f = fold(q);
-  const base = everything.filter((x) => x.date >= since && (!cat || x.cat === cat) && (!f || fold(`${x.n} ${x.tag} ${x.store}`).includes(f)));
+  const base = everything.filter((x) => x.date >= since && (!cat || x.cat === cat) && (!store || x.store === store) && (!f || fold(`${x.n} ${x.tag} ${x.store}`).includes(f)));
   const tags = [...groupBy(base, (x) => x.tag)].map(([k, l]) => ({ k, n: l.length, a: sum(l, (x) => x.a) })).sort((a, b) => b.a - a.a);
-  const hit = base.filter((x) => !tag || x.tag === tag);
+  const hit = sortTx(base.filter((x) => !tag || x.tag === tag), sort, (x) => x.a);
+  const cnt = (k) => [...groupBy(everything.filter((x) => x.date >= since && x[k]), (x) => x[k])].map(([v, l]) => ({ v, label: v, note: `${l.length}点`, n: l.length })).sort((a, b) => b.n - a.n);
   const names = view === 'name' ? [...groupBy(hit, (x) => fold(x.n))].map(([k, l]) => {
     const latest = l[0];
     const unit = (x) => Math.round(x.a / (x.q || 1));
@@ -148,15 +152,16 @@ export function ItemsPage({ initialTag }) {
   }).sort((a, b) => b.a - a.a) : [];
   return html`<div class="page itemspage">
     <${PageHead} title="買ったもの" />
-    <${Seg} small value=${span} onChange=${setSpan} options=${SPANS} />
-    <div class="search">
-      <input type="search" placeholder="品名・タグ・お店でさがす" value=${q} onChange=${(e) => setQ(e.target.value)} />
-      <select value=${cat} onChange=${(e) => setCat(e.target.value)} aria-label="カテゴリでしぼる"><option value="">すべて</option>${catList('out', conf).map((c) => html`<option key=${c.id} value=${c.id}>${c.id}</option>`)}</select>
-    </div>
-    ${tags.length > 0 && html`<div class="row-chips wrap">${tags.map((g) => html`<button key=${g.k} class=${'chip small' + (tag === g.k ? ' on' : '')} onClick=${() => setTag(tag === g.k ? '' : g.k)}>${tagIcon(g.k)} ${g.k} <small class="num">${yen(g.a)}</small></button>`)}</div>`}
+    <${Seg} small label="期間" value=${span} onChange=${(v) => put({ span: v })} options=${SPANS} />
+    <div class="search"><input type="search" placeholder="品名・タグ・お店でさがす" value=${q} onChange=${(e) => put({ q: e.target.value })} /></div>
+    <${FilterBar} active=${[q && `「${q}」`, cat, tag, store]} hit=${hit.length} onClear=${clear}>
+      <${Pick} label="分類" value=${cat} options=${cnt('cat')} onChange=${(v) => put({ cat: v })} />
+      <${Pick} label="タグ" value=${tag} options=${tags.map((g) => ({ v: g.k, label: g.k, note: yen(g.a) }))} onChange=${setTag} />
+      <${Pick} label="お店" value=${store} options=${cnt('store')} onChange=${(v) => put({ store: v })} />
+      <${Pick} label="並び" noAll value=${sort} options=${[...SORTS, { v: 'name', label: '品名ごと' }]} onChange=${(v) => put({ sort: v })} />
+    </${FilterBar}>
     ${hit.length > 0 ? html`
       <div class="it-sum"><span>${hit.length}点</span><b class="num">${yen(sum(hit, (x) => x.a))}</b></div>
-      <${Seg} small value=${view} onChange=${setView} options=${[{ v: 'new', label: '新しい順' }, { v: 'name', label: '品名ごと' }]} />
       <section class="card">
         ${view === 'new' ? hit.slice(0, limit).map((x) => html`<button key=${x.key} class="it-line tap" onClick=${() => app.open('detail', x.t.id)}>
             <span class="it-i">${tagIcon(x.tag)}</span><span class="it-n">${x.n}${x.q ? ` ×${x.q}` : ''}<small>${+x.date.slice(2, 4)}/${md(x.date)}・${x.cat}${x.store ? '・' + x.store : ''}</small></span><b class="num">${yen(x.a)}</b></button>`)
@@ -164,7 +169,7 @@ export function ItemsPage({ initialTag }) {
             <span class="it-i">${tagIcon(x.tag)}</span><span class="it-n">${x.n}<small>${x.times}個・前回 ${yen(x.last)}(${md(x.date)})${x.low < x.last ? `・いちばん安いとき ${yen(x.low)}` : ''}</small></span><b class="num">${yen(x.a)}</b></div>`)}
         ${(view === 'new' ? hit.length : names.length) > limit && html`<button class="text-btn" onClick=${() => setLimit(limit + 200)}>もっと見る</button>`}
       </section>`
-    : html`<${Empty} title=${everything.length ? '見つかりませんでした' : '内訳のある記録はまだありません'} body=${everything.length ? '期間やタグを変えてみてください。' : '「入力」右上のカメラでレシートを読むか、「詳しく」から内訳を足すと、ここに買ったものが並びます。'} />`}
+    : html`<${Empty} title=${everything.length ? '見つかりませんでした' : '内訳のある記録はまだありません'} body=${everything.length ? '期間やタグを変えてみてください。' : '「入力」右上のカメラでレシートを読むか、「詳しく」から内訳を足すと、ここに買ったものが並びます。'}>${everything.length ? html`<button class="btn" onClick=${clear}>すべて表示</button>` : html`<button class="btn primary" onClick=${() => app.go('input')}>入力をひらく</button>`}</${Empty}>`}
     <div class="bottom-space"></div>
   </div>`;
 }

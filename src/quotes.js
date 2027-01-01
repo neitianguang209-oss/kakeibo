@@ -28,6 +28,7 @@ export function getQuotes(range = '1y') {
   return bucket(range);
 }
 const inflight = {};
+export const quoteState = { err: false }; // 直前の取り寄せに失敗したか(前回の値は残す)
 export async function loadQuotes(symbols, range = '1y', force = false) {
   if (!getKey()) return bucket(range);
   const b = bucket(range);
@@ -47,11 +48,12 @@ export async function loadQuotes(symbols, range = '1y', force = false) {
           if (v && !v.error) b[s] = { ...v, _at: Date.now() };
           else if (b[s]) b[s]._err = v?.error;
         }
+        quoteState.err = false;
         persist(range);
         emit();
         return b;
       })
-      .catch(() => b)
+      .catch(() => { quoteState.err = true; emit(); return b; })
       .finally(() => delete inflight[key]);
   }
   return inflight[key];
