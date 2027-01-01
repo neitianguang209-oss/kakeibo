@@ -1012,3 +1012,5 @@ html[data-vt='prev']::view-transition-new(pan) { animation: pan-r-in 0.24s ease 
 /* 見出しを上に固定できるように、横のはみ出し止めは外側の1か所だけにする */
 body { overflow-x: visible; }
 html:has(body.noscroll) { overflow: hidden; }
+/* せまい画面では、並走の帯は合計と予算だけにして切れないようにする */
+@media (max-width: 430px) { .track .bleft + .trk-x { display: none; } }

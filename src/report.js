@@ -105,7 +105,7 @@ export function Report({ year = false }) {
   return html`<div class="page report">
     <${Bar} right=${year ? html`<button class="icon-btn" onClick=${() => setView('month')} aria-label="月に寄る"><${Icon} k="near" size="22" /></button>` : html`<button class="icon-btn far-btn" onClick=${() => setView('year')} aria-label="引いて12か月を見る"><${Icon} k="far" size="22" /></button>`}>
       <${Seg} label="期間" value=${view} onChange=${setView} options=${[{ v: 'week', label: '週' }, { v: 'month', label: '月' }, { v: 'year', label: '年' }, { v: 'all', label: '全期間' }]} /></${Bar}>
-    <${Track} of=${head}><span>${title}の${word} <b class="num">${yen(tot)}</b></span>${isM && mode === 'out' && budget > 0 ? html`<${BudgetLeft} k=${key} out=${s.out} budget=${budget} />` : ''}${done && prevS && html`<span>${isM ? '前月' : '前の週'}比 <b class="num">${dAll > 0 ? '+' : dAll < 0 ? '−' : '±'}${yen(Math.abs(dAll))}</b></span>`}</${Track}>
+    <${Track} of=${head}><span>${title}の${word} <b class="num">${yen(tot)}</b></span>${isM && mode === 'out' && budget > 0 ? html`<${BudgetLeft} k=${key} out=${s.out} budget=${budget} />` : ''}${done && prevS && html`<span class="trk-x">${isM ? '前月' : '前の週'}比 <b class="num">${dAll > 0 ? '+' : dAll < 0 ? '−' : '±'}${yen(Math.abs(dAll))}</b></span>`}</${Track}>
 
     <div ref=${head}>
     ${isM && html`<${PeriodCards} keys=${allKeys} k=${key} onKey=${(k) => set({ key: k })} mode=${mode} onMode=${(m) => set({ mode: m })} conf=${conf} list=${list} />`}
